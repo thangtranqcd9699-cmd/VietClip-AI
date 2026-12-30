@@ -102,6 +102,8 @@ class Channels:
         self.note=''
         self.login=False
         self.busy=False
+        self.due=set()
+        self.ticked=0
         self.data=json.loads(protect(self.file.read_bytes(),False)) if self.file.exists() else dict(config={},accounts={},jobs=[])
         for j in self.data['jobs']:
             if j['state']=='Đang gửi':j['state']='Bị gián đoạn • Kiểm tra trên kênh'
@@ -196,11 +198,17 @@ class Channels:
 
     def tick(self):
         with self.lock:
-            if self.busy:return
-            j=next((x for x in self.data['jobs'] if x['state']=='Chờ' and x['at']<=time.time()),None)
-            if not j:return
+            now=time.time()
+            # A long gap means the PC slept, so jobs held before it are stale.
+            if now-self.ticked>300:self.due.clear()
+            self.ticked=now
+            waiting=[x for x in self.data['jobs'] if x['state']=='Chờ' and x['at']<=now]
+            # Jobs that came due on time stay valid while another upload is running.
+            self.due.update(x['uid'] for x in waiting if now-x['at']<=300)
+            if self.busy or not waiting:return
+            j=waiting[0]
             a=next((x for x in self.data['accounts'].get(j['platform'],[]) if x['id']==j['account']),None)
-            if not a or time.time()-j['at']>300:
+            if not a or j['uid'] not in self.due:
                 j['state']='Lỡ lịch hoặc mất kết nối • Chưa gửi'
                 self.save()
                 return

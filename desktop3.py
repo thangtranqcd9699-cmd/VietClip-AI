@@ -18,8 +18,16 @@ class Desktop:
         folder.mkdir(exist_ok=True,parents=True)
         self.channels=channels3.Channels(folder)
         self.assets={}
+        self.samples={}
+        for name,key in app.voices.items():
+            if key in (None,'auto_cast','personal'):continue
+            path=(ROOT/'Voices'/(key+'.wav') if key in app.omni_engine.VOICES.values()
+                  else app.speaker.sample_path(key))
+            if path.is_file():
+                self.samples[name]=self.register(path,'music')['id']
         self.token=secrets.token_urlsafe(32)
         self.download=None
+        self.analysis={}
         self.work=threading.Lock()
         self.edit=r.editor3
 
@@ -83,12 +91,32 @@ class Desktop:
         api=self.r.vietclip_api
         if cmd=='state':
             state=self.edit('state')
-            state.update(voices=list(app.voices),channels=self.channels.summary(),api=bool(api.server),
+            state.update(voices=list(app.voices),samples=self.samples,channels=self.channels.summary(),api=bool(api.server),
                 clients=[dict(id=i['name'],state=i['state']) for i in api.access.clients.values()],
                 download=self.download)
             if d.get('history'):
                 state['history']=api.access.connect().execute('SELECT stamp,client,action,result FROM events ORDER BY id DESC LIMIT 1000').fetchall()
             return state
+        if cmd=='analyze':
+            key=d['source']
+            src,kind,origin=self.assets[key]
+            if kind!='video':raise ValueError('Chọn video trước.')
+            if self.analysis.get('busy'):raise ValueError('Đang tạo lời thoại.')
+            job=self.analysis=dict(source=key,busy=True,message='Đọc video…')
+            def analyze():
+                try:
+                    def progress(msg):job['message']=str(msg)[:180]
+                    title,rows,boxes=app.process(str(src),'Giữ tiếng nhân vật',1,progress,
+                        settings={'cached':str(src)} if origin else {},preview=True)
+                    job.update(title=title,cues=rows,boxes=boxes)
+                except Exception as e:job['error']=str(e)[:240] or 'Không thể tạo lời thoại.'
+                finally:job['busy']=False
+            threading.Thread(target=analyze,daemon=True).start()
+            return
+        if cmd=='analysis':
+            job=self.analysis
+            if job.get('source')!=d['source']:raise ValueError('Đã đổi video.')
+            return {k:v for k,v in job.items() if k!='boxes'}
         if cmd=='pick':
             kind=d['kind']
             if kind not in ('video','music','srt'):raise ValueError('Sai loại')
@@ -117,6 +145,8 @@ class Desktop:
                 if kind!='video':raise ValueError('Chọn video trước.')
                 cfg=self.options(d)
                 settings=cfg[1][-1]
+                if d.get('generated') and d['source']==self.analysis.get('source') and settings.get('cues'):
+                    settings['preview_boxes']=self.analysis.get('boxes')
                 if origin:settings['cached']=str(src)
                 settings['name']=d['title'].strip()[:90] or d['name'][:90] or src.stem
                 items.append([origin or str(src),cfg,settings['name']])
@@ -200,7 +230,7 @@ class Desktop:
                 a,b=(int(m[1]),min(length-1,int(m[2] or length-1))) if m else (0,length-1)
                 if a>b:return self.send_error(416)
                 self.send_response(206 if m else 200)
-                self.send_header('Content-Type',mimetypes.guess_type(file.name)[0] or 'application/octet-stream')
+                self.send_header('Content-Type',{'wav':'audio/wav','m4a':'audio/mp4','mp3':'audio/mpeg'}.get(file.suffix[1:].lower()) or mimetypes.guess_type(file.name)[0] or 'application/octet-stream')
                 self.send_header('Cross-Origin-Resource-Policy','same-origin')
                 self.send_header('X-Content-Type-Options','nosniff')
                 self.send_header('Accept-Ranges','bytes')
@@ -220,6 +250,25 @@ class Desktop:
                 if not self.valid() or self.headers.get('Origin')!=ui.origin or not hmac.compare_digest(self.headers.get('X-VietClip','').encode(),ui.token.encode()):return self.send_error(403)
                 try:
                     length=int(self.headers.get('Content-Length','0'))
+                    if self.path=='/music':
+                        import tempfile
+                        if not 0<length<=512*1024*1024:raise ValueError('Chọn nhạc có dung lượng từ 1 byte đến 512 MB.')
+                        folder=ui.folder/'music'
+                        folder.mkdir(exist_ok=True)
+                        with tempfile.TemporaryDirectory(dir=folder) as td:
+                            tmp=Path(td)
+                            with (tmp/'input').open('wb') as f:
+                                while length:
+                                    data=self.rfile.read(min(length,262144))
+                                    if not data:raise ValueError('Chưa nhận đủ tệp nhạc.')
+                                    f.write(data)
+                                    length-=len(data)
+                            try:
+                                app.ff(tmp,'-protocol_whitelist','file','-format_whitelist','mp3,wav,mov,mp4,m4a,3gp,3g2,mj2,aac,ogg,flac','-i','input','-map','0:a:0','-vn','-ac','2','-c:a','aac','-b:a','192k','-movflags','+faststart','music.m4a')
+                            except RuntimeError:raise ValueError('Không đọc được âm thanh. Thử tệp MP3, WAV hoặc M4A.')
+                            path=folder/(secrets.token_hex(16)+'.m4a')
+                            (tmp/'music.m4a').replace(path)
+                        return self.senddata(json.dumps(dict(value=ui.register(path,'music'))).encode())
                     if not 0<length<=8000000:raise ValueError('Dữ liệu quá lớn')
                     data=json.loads(self.rfile.read(length))
                     reply={}
@@ -252,7 +301,8 @@ def launch(root):
     ui.start()
     root.title('VietClip 3.0 • Công cụ nâng cao và dịch vụ lịch đăng')
     app.ttk.Button(root,text='Mở Studio 3.0',command=ui.open).place(x=185,y=28,width=100,height=34)
-    root.iconify()
+    root.withdraw()
+    root.protocol('WM_DELETE_WINDOW',root.withdraw)
     def wake():
         if sys.platform=='win32' and hasattr(root,'wake_event') and ctypes.windll.kernel32.WaitForSingleObject(root.wake_event,0)==0:ui.open()
         root.after(800,wake)

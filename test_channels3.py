@@ -42,4 +42,35 @@ with tempfile.TemporaryDirectory() as tmp,patch.object(c,'protect',lambda data,e
         assert mock.call_count==1 and j['state']=='OK'
     channels.unlink('fb')
     assert 'example' not in str(channels.summary())
+    # Two channels at the same time: a slow first upload must not drop the second one.
+    import threading
+    def scenario(finish):
+        folder=d/finish.__name__
+        folder.mkdir()
+        ch=c.Channels(folder)
+        ch.data.update(accounts={'yt':[dict(id='C',name='Test')],'fb':[dict(id='P',name='Test')]},config={'yt':{},'fb':{}})
+        start=time.time()+3600
+        ch.book(files[:1],{**opts,'at':start})
+        start=int(start)
+        gate=threading.Event()
+        def wait():
+            end=time.monotonic()+5
+            while ch.busy and time.monotonic()<end:time.sleep(.02)
+            assert not ch.busy
+        def at(seconds):
+            with patch.object(c.time,'time',lambda:start+seconds):ch.tick()
+        with patch.object(c,'publish',side_effect=lambda *a:gate.wait(5) and 'OK'):
+            finish(at,gate,wait)
+        return sorted(j['state'] for j in ch.data['jobs'])
+    def slow(at,gate,wait):
+        for t in range(1,900,200):at(t)
+        gate.set();wait();at(900);wait()
+    def slept(at,gate,wait):
+        at(1);at(9);gate.set();wait();at(7200)
+    def late(at,gate,wait):
+        gate.set();at(301);at(309)
+    assert scenario(slow)==['OK','OK']
+    missed='Lỡ lịch hoặc mất kết nối • Chưa gửi'
+    assert scenario(slept)==[missed,'OK']
+    assert scenario(late)==[missed,missed]
 print('Schedule OK')

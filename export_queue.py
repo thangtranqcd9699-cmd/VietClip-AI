@@ -412,7 +412,9 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
     def retry():
         j=selected()
         if j and j['state'] in ('Lỗi','Đã hủy'):
-            j.pop('config',None)
+            # Studio jobs carry their own settings. Others pick up the current window options.
+            last=(j.get('config') or [None,[None]])[1][-1]
+            if not (isinstance(last,dict) and last.get('studio')):j.pop('config',None)
             j['state']='Chờ'
             draw(j)
     side=tk.Frame(frame,bg='#e6edf8',width=165)
