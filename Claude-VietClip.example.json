@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "vietclip": {
+      "command": "python.exe",
+      "args": [
+        "-I",
+        "-X",
+        "utf8",
+        "C:/VietClip/vietclip_mcp.py"
+      ]
+    }
+  }
+}

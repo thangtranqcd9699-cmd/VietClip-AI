@@ -1,0 +1,8 @@
+*
+!/*.py
+!/*.cs
+!/*.cmd
+!/*.md
+!/.gitignore
+!/requirements*.txt
+!/Claude-VietClip.example.json
