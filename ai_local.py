@@ -1,4 +1,6 @@
 """Session-scoped HTTP transport for local VietClip tools."""
+import hashlib,re,os
+from ai_access import Access
 import hmac,json,queue,secrets,threading,time,tempfile
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
@@ -6,12 +8,15 @@ from http.client import HTTPConnection
 
 SESSION=Path(tempfile.gettempdir())/'VietClip-AI-session.json'
 
-def request(action,**args):
+CLIENT_KEY=secrets.token_hex(32)
+
+def request(action,*,client_name='API Python',**args):
     try:
         session=json.loads(SESSION.read_text('utf8'))
-        client=HTTPConnection('127.0.0.1',session['port'],timeout=15)
+        client=HTTPConnection('127.0.0.1',session['port'],timeout=55)
         try:
             client.request('POST','/v1/'+action,json.dumps(args).encode(),{
+                'X-VietClip-Key':CLIENT_KEY,'X-VietClip-Client':client_name.encode('ascii','replace').decode()[:40],
                 'Content-Type':'application/json','Authorization':'Bearer '+session['token']})
             result=json.loads(client.getresponse().read())
         finally:client.close()
@@ -22,6 +27,7 @@ def request(action,**args):
 
 class LocalAPI:
     def __init__(self,root,dispatch,session=SESSION):
+        self.access=Access(root,Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'VietClip'/'activity.sqlite3')
         self.root=root
         self.dispatch=dispatch
         self.session=session
@@ -30,6 +36,7 @@ class LocalAPI:
 
     def start(self):
         if self.server:return
+        self.access.connect()
         calls=queue.Queue(32)
         token=secrets.token_urlsafe(32)
         class Handler(BaseHTTPRequestHandler):
@@ -56,22 +63,30 @@ class LocalAPI:
                     args=json.loads(self.rfile.read(size))
                     if not isinstance(args,dict):raise ValueError()
                 except (ValueError,RecursionError):return self.reply(400,{'error':'JSON không hợp lệ.'})
+                secret=self.headers.get('X-VietClip-Key','')
+                if not re.fullmatch('[0-9a-f]{64}',secret):
+                    return self.reply(403,{'error':'Cần khởi động lại cầu nối AI để xin quyền.'})
+                key=hashlib.sha256(secret.encode()).hexdigest()
+                name=re.sub(r'[^A-Za-z0-9 ._-]','',self.headers.get('X-VietClip-Client',''))[:25].strip() or 'API'
                 response=queue.Queue(1)
                 try:
-                    calls.put_nowait((self.path[4:],args,response,time.monotonic()+10))
-                    code,data=response.get(timeout=12)
+                    calls.put_nowait((key,name,self.path[4:],args,response,time.monotonic()+48))
+                    code,data=response.get(timeout=50)
                 except (queue.Full,queue.Empty):return self.reply(503,{'error':'VietClip đang bận. Kiểm tra trạng thái.'})
                 self.reply(code,data)
         def poll():
             if not self.server or self.token!=token:return
             for _ in range(5):
-                try:action,args,response,deadline=calls.get_nowait()
+                if not self.server or self.token!=token:return
+                try:key,name,action,args,response,deadline=calls.get_nowait()
                 except queue.Empty:break
                 if time.monotonic()>deadline:continue
-                try:response.put((200,self.dispatch(action,args)))
+                try:
+                    active=lambda:bool(self.server) and self.token==token
+                    response.put(self.access.execute(key,name,action,args,deadline,active,self.dispatch))
                 except (ValueError,TypeError) as exc:response.put((400,{'error':str(exc)}))
                 except Exception:response.put((500,{'error':'Lỗi xử lý trong VietClip.'}))
-            self.timer=self.root.after(80,poll)
+            if self.server and self.token==token:self.timer=self.root.after(80,poll)
         server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
         self.token=token
         try:
@@ -88,6 +103,7 @@ class LocalAPI:
     def stop(self):
         if not self.server:return
         if self.timer:self.root.after_cancel(self.timer)
+        self.access.reset()
         self.server.shutdown()
         self.server.server_close()
         self.server=None

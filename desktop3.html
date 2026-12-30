@@ -1,0 +1,255 @@
+<!doctype html><html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VietClip 3.0</title><link rel="icon" href="/VietClip.ico"></head><body><div id="vcstudio" aria-label="VietClip 3.0">
+<style>
+#vcstudio{--vio:#8165ff;--bg:#101116;--pane:#191a22;--line:#30323c;--txt:#f5f5fb;--dim:#a7abba;--in:#23252f;--rad:10px;color-scheme:dark;background:var(--bg);color:var(--txt);font:13px/1.5 "Segoe UI",Arial,sans-serif;border-radius:16px;overflow:hidden;container-type:inline-size}
+#vcstudio.light{--bg:#f2f3f8;--pane:#fff;--line:#dde0eb;--txt:#1c2034;--dim:#60677b;--in:#f1f2f7;color-scheme:light}
+#vcstudio *{box-sizing:border-box}
+#vcstudio [hidden]{display:none!important}
+#vcstudio :is(button,input,select){font:inherit;color:inherit;min-width:0;max-width:100%;accent-color:var(--vio)}
+#vcstudio button{background:transparent;border:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 11px;border-radius:var(--rad);cursor:pointer;font-weight:500}
+#vcstudio button:hover{background:var(--in);filter:brightness(1.12)}
+#vcstudio svg{width:17px;height:17px;flex:none}
+#vcstudio .row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#vcstudio .push{margin-left:auto}
+#vcstudio .spread{justify-content:space-between}
+#vcstudio .head{min-height:62px;padding:12px 18px;background:var(--pane);border-bottom:1px solid var(--line)}
+#vcstudio .logo{width:32px;height:32px;display:grid;place-items:center;border-radius:10px;background:linear-gradient(135deg,#a187ff,#5842eb);color:white}
+#vcstudio .logo svg{width:22px;height:22px;stroke-width:2.6}
+#vcstudio strong{font-size:19px;letter-spacing:-.6px}
+#vcstudio .muted,#vcstudio small{color:var(--dim);font-size:12px}
+#vcstudio .tag{font-size:11px;color:var(--dim);padding:2px 7px;border-radius:6px;background:var(--in)}
+#vcstudio .primary{background:linear-gradient(115deg,var(--vio),#6444e3);color:white;font-weight:600;padding-inline:16px}
+#vcstudio .shell{display:grid;grid-template-columns:156px minmax(0,1fr)}
+#vcstudio nav{display:flex;flex-direction:column;gap:6px;padding:18px 10px;background:var(--pane);border-right:1px solid var(--line)}
+#vcstudio nav button{justify-content:flex-start;color:var(--dim);gap:10px;text-align:left}
+#vcstudio nav button[aria-pressed=true],#vcstudio .pick[aria-pressed=true]{background:color-mix(in srgb,var(--vio) 19%,var(--pane));color:color-mix(in srgb,var(--vio) 52%,var(--txt));font-weight:650}
+#vcstudio .eyebrow{font-size:10px;font-weight:700;letter-spacing:1.3px;color:var(--dim);padding:8px 10px}
+#vcstudio .navend{margin-top:auto;padding:12px 10px 4px;color:var(--dim);font-size:11px}
+#vcstudio .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#3ace9f;margin-right:5px}
+#vcstudio .area{padding:16px;min-width:0}
+#vcstudio .desk{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,39%);gap:14px}
+#vcstudio .box{background:var(--pane);border:1px solid var(--line);border-radius:calc(var(--rad) + 3px);min-width:0;padding:15px}
+#vcstudio .stage{padding:12px;display:flex;flex-direction:column;gap:11px;background:radial-gradient(ellipse at center,color-mix(in srgb,var(--vio) 9%,var(--pane)),var(--pane) 80%)}
+#vcstudio .screen{width:min(100%,209px);aspect-ratio:9/16;margin:auto;position:relative;overflow:hidden;border-radius:9px;background:#11191c;isolation:isolate;box-shadow:0 8px 25px #0003}
+#vcstudio .screen:before,#vcstudio .screen:after,#vcstudio .thumb{background-image:var(--photo);background-size:cover;background-position:center}
+#vcstudio .screen:before,#vcstudio .screen:after{content:"";position:absolute;inset:0;z-index:-1}
+#vcstudio .screen:before{filter:blur(17px) brightness(.54);transform:scale(1.3)}
+#vcstudio .screen:after{background-size:100% auto;background-position:center 0;transform:translateY(19%);mask-image:linear-gradient(transparent,#000 6%,#000 45%,transparent 53%)}
+#vcstudio .headline,#vcstudio .sub{position:absolute;left:5%;right:5%;text-align:center;font-weight:750;color:#fff;text-shadow:0 2px 4px #000,0 0 2px #000;overflow-wrap:anywhere;line-height:1.25}
+#vcstudio .headline{top:6%;font-size:16px;color:#ffe7a4}
+#vcstudio .sub{bottom:15%;font-size:13px}
+#vcstudio .time{font:11px ui-monospace,monospace;color:var(--dim);font-variant-numeric:tabular-nums}
+#vcstudio .play{padding:5px;width:30px;text-align:center;color:var(--txt)}
+#vcstudio .controls{justify-content:center;gap:6px}
+#vcstudio h2,#vcstudio h3{color:var(--txt);margin:0;font:650 15px/1.4 "Segoe UI",sans-serif}
+#vcstudio h2{font-size:20px;letter-spacing:-.3px}
+#vcstudio .field{display:flex;flex-direction:column;gap:7px;margin-top:12px}
+#vcstudio input[type=text],#vcstudio select{background:var(--in);border:1px solid var(--line);padding:9px 10px;width:100%;border-radius:8px}
+#vcstudio input[type=checkbox]{appearance:none;background:var(--line);border:0;border-radius:20px;width:33px;height:19px;cursor:pointer;position:relative}
+#vcstudio input[type=checkbox]:before{content:"";width:13px;height:13px;border-radius:50%;position:absolute;top:3px;left:3px;background:white;transition:transform .15s}
+#vcstudio input[type=checkbox]:checked{background:var(--vio)}
+#vcstudio input[type=checkbox]:checked:before{transform:translateX(14px)}
+#vcstudio input[type=range]{width:100%;height:14px;margin:2px 0;cursor:pointer}
+#vcstudio hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+#vcstudio .value{color:color-mix(in srgb,var(--vio) 61%,var(--txt));font-weight:600}
+#vcstudio .mini{font-size:12px;background:var(--in);padding:6px 10px}
+#vcstudio .timeline{margin-top:14px;padding:12px 15px}
+#vcstudio .track{grid-template-columns:minmax(0,1fr);position:relative;margin-top:10px;display:grid;gap:5px}
+#vcstudio .wave{display:flex;align-items:center;gap:2px;height:38px;background:#282445;border-radius:6px;padding:4px 5px}
+#vcstudio .wave i{flex:1;min-width:0;background:#a999ff;border-radius:2px}
+#vcstudio .track input{position:absolute;inset:0;height:100%;opacity:0;z-index:3;margin:0}
+#vcstudio .needle{position:absolute;height:100%;width:2px;background:#fafafa;box-shadow:0 0 4px #1119;pointer-events:none}
+#vcstudio .needle:before{content:"";position:absolute;top:-4px;left:-4px;width:10px;height:9px;border-radius:3px;background:white}
+#vcstudio .captions{display:flex;gap:4px}
+#vcstudio .captions span{flex:1;border-radius:5px;padding:5px 8px;background:#173b39;color:#96e8d8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+#vcstudio .captions span.cur{background:#26675f;color:white}
+#vcstudio .page{min-height:500px}
+#vcstudio .page>.box{margin-top:16px;padding:20px}
+#vcstudio .item{padding:14px 0;display:flex;align-items:center;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--line)}
+#vcstudio .item:last-child{border:0}
+#vcstudio .thumb{height:56px;width:40px;border-radius:6px}
+#vcstudio .item div{min-width:0;overflow-wrap:anywhere}
+#vcstudio .initial{height:36px;width:36px;background:var(--in);display:grid;place-items:center;border-radius:11px;color:var(--vio)}
+#vcstudio .prompt{border-left:3px solid var(--vio)}
+#vcstudio .log{display:grid;grid-template-columns:72px 1fr auto;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}
+#vcstudio .notice{font-size:12px;color:var(--dim);margin-top:10px}
+@container(max-width:830px){#vcstudio .shell{grid-template-columns:1fr}#vcstudio nav{flex-direction:row;flex-wrap:wrap;gap:3px;padding:6px 10px;border-bottom:1px solid var(--line)}#vcstudio nav button{font-size:12px;gap:5px;padding:8px}#vcstudio .navend,#vcstudio .eyebrow{display:none}}
+@container(max-width:590px){#vcstudio .desk{grid-template-columns:minmax(0,1fr)}#vcstudio .head{padding:10px}#vcstudio .project{display:none}#vcstudio .area{padding:10px}#vcstudio .screen{width:180px}#vcstudio .head .primary{padding:8px}#vcstudio .page>.box{padding:13px}#vcstudio .log{grid-template-columns:56px 1fr}#vcstudio .log small{grid-column:2}#vcstudio .head{gap:5px}#vcstudio strong{font-size:16px}}
+#vcstudio .columns{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;margin-top:15px}
+#vcstudio .section{display:grid;gap:14px;align-content:start;min-width:0}
+#vcstudio .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:13px}
+#vcstudio .tiles button{display:grid;gap:3px;line-height:1.4;background:var(--in);border:1px solid var(--line);padding:12px 3px}
+#vcstudio .tiles button[aria-pressed=true]{border-color:var(--vio);background:color-mix(in srgb,var(--vio) 16%,var(--pane))}
+#vcstudio .tiles button[aria-pressed=true] b:before{content:"✓ ";color:var(--vio)}
+#vcstudio .splitline{display:flex;gap:3px;margin-top:16px}
+#vcstudio .splitline span{padding:10px 0;text-align:center;flex:1;background:#504097;color:#fff;border-radius:6px;font-size:12px}
+#vcstudio .splitline span:nth-child(2){background:#206665}
+#vcstudio .splitline span:nth-child(3){background:#415e9d}
+#vcstudio .coverdemo{width:80px;aspect-ratio:9/13;border-radius:9px;flex:none;background:var(--photo) center 30%/cover}
+#vcstudio textarea,#vcstudio input:is([type=datetime-local],[type=number]){width:100%;padding:9px;border-radius:8px;color:var(--txt);font:inherit;background:var(--in);border:1px solid var(--line);resize:vertical}
+#vcstudio .file{font-size:12px;width:100%}
+#vcstudio .file::file-selector-button{background:var(--in);color:var(--txt);border:1px solid var(--line);padding:8px;border-radius:7px;cursor:pointer;margin-right:9px}
+#vcstudio .full{width:100%;margin-top:14px}
+#vcstudio .brand{display:grid;place-items:center;border-radius:10px;width:34px;height:34px;color:white;font-weight:bold;font-size:18px}
+#vcstudio .yt{background:#d52c44}#vcstudio .fb{background:#226ce2}
+#vcstudio .framebox{background:var(--photo) center 26%/cover;aspect-ratio:16/10;display:grid;place-items:center;overflow:hidden;border-radius:9px;margin-bottom:10px}
+#vcstudio .framebox video{height:100%;width:100%;object-fit:contain;background:#08090e;min-height:0}
+#vcstudio .colfill{flex:1;min-width:105px;overflow-wrap:anywhere}
+#vcstudio .pay{font-weight:600;font-size:15px}
+#vcstudio .notify{background:color-mix(in srgb,var(--vio) 13%,var(--pane));padding:12px;border-radius:9px;margin-top:12px}
+#vcstudio .item .time{font-size:12px}
+#vcstudio button:disabled{opacity:.5;cursor:default}
+#vcstudio audio{width:100%;margin-top:9px;height:40px}
+@container(max-width:650px){#vcstudio .columns{grid-template-columns:minmax(0,1fr)}#vcstudio .tiles small{font-size:10px}#vcstudio .tiles button{font-size:12px}#vcstudio .page h2{font-size:17px}}
+</style><style>
+body{margin:0;background:#101116}
+body:has(.light){background:#f2f3f8}
+#vcstudio{border-radius:0;min-height:100vh;font-size:14px}
+#vcstudio .shell{min-height:calc(100vh - 64px);grid-template-columns:184px minmax(0,1fr)}
+#vcstudio .area{max-width:1310px;width:100%;margin:0 auto;padding:22px 26px}
+#vcstudio .head{padding-inline:24px}
+#vcstudio .project,#vcstudio #vproject,#vcstudio #voutputfolder,#vcstudio .notice{overflow-wrap:anywhere;max-width:54vw}
+#vcstudio .sourcebar{padding-bottom:17px}
+#vcstudio .sourcebar input{flex:1;min-width:140px}
+#vcstudio .screen{width:min(100%,265px);background:#0c0d12}
+#vcstudio .screen video{width:100%;height:100%;object-fit:contain}
+#vcstudio .screen:after,#vcstudio .screen:before{display:none}
+#vcstudio #vempty{position:absolute;inset:0;width:100%;height:100%;color:#c6c1ff;flex-direction:column}
+#vcstudio #vempty svg{width:38px;height:38px}
+#vcstudio .framebox{background:#0c0d12}
+#vcstudio .coverdemo{background:#31294c;object-fit:cover}
+#vcstudio #vnotice{background:#433578;color:#fff;padding:12px;position:sticky;top:0;z-index:10;margin-bottom:10px;border-radius:10px;overflow-wrap:anywhere}
+#vcstudio .wave{height:18px;background:var(--in);overflow:hidden;position:relative}
+#vcstudio .wave i{position:absolute;background:#7964d9;height:100%;display:block}
+#vcstudio .page>.box,#vcstudio .box{padding:20px}
+#vcstudio .desk{grid-template-columns:minmax(0,1fr) minmax(295px,39%)}
+#vcstudio .navend button{font-size:13px}
+#vcstudio .sidebar button:hover{color:var(--txt)}
+#vcstudio .screen .sub,#vcstudio .screen .headline{pointer-events:none}
+#vcstudio .tag{font-size:12px}
+#vcstudio section{animation:enter .17s ease}
+@keyframes enter{from{opacity:.35;transform:translateY(3px)}to{opacity:1;transform:none}}
+@container(max-width:950px){#vcstudio .shell{grid-template-columns:minmax(0,1fr)}#vcstudio nav{flex-direction:row;flex-wrap:wrap;gap:2px;padding:6px 12px}#vcstudio nav button{padding:7px;font-size:12px}#vcstudio .eyebrow{display:none}#vcstudio .navend{display:block;padding:0;margin:0}}
+@container(max-width:670px){#vcstudio .desk{grid-template-columns:minmax(0,1fr)}#vcstudio .area{padding:12px}}
+</style>
+
+<div class="head row"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12.296 3.464 3.02 3.956"/><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m6.18 5.276 3.1 3.899"/></svg></div><strong>VietClip</strong><span class="tag">3.0</span><span class="muted project">Dự án mới</span><button class="push" id="vtheme" aria-label="Chuyển sáng tối"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v2"/><path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"/><path d="M16 12a4 4 0 0 0-4-4"/><path d="m19 5-1.256 1.256"/><path d="M20 12h2"/></svg></button><button class="primary" id="vout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 9-6-6-6 6"/><path d="M12 3v14"/><path d="M5 21h14"/></svg>Xuất video</button></div>
+<div class="shell">
+<nav aria-label="Công cụ">
+<div class="eyebrow">KHÔNG GIAN LÀM VIỆC</div>
+<button data-go="edit" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>Chỉnh sửa</button>
+<button data-go="queue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5H3"/><path d="M10 12H3"/><path d="M10 19H3"/><path d="M15 12.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997a1 1 0 0 1-1.517-.86z"/></svg>Hàng chờ</button>
+<button data-go="voices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>Giọng đọc</button>
+<button data-go="output"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg>Xuất & chia</button>
+<button data-go="cover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>Ảnh bìa AI</button>
+<button data-go="schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 14v2.2l1.6 1"/><path d="M16 2v4"/><path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5"/><path d="M3 10h5"/><path d="M8 2v4"/><circle cx="16" cy="16" r="6"/></svg>Lịch đăng</button>
+<button data-go="accounts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>Tài khoản</button>
+<div class="eyebrow">BẢO MẬT</div>
+<button data-go="ai"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Quản lý AI</button>
+<button data-go="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>Lịch sử lệnh</button>
+<div class="navend"><span class="dot"></span><button id="vlegacy">Nâng cao</button></div>
+</nav>
+<div class="area"><div id="vnotice" hidden role="status"></div><div class="row sourcebar"><button class="primary" id="vpick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>Chọn video</button><input type="text" id="vlink" placeholder="Link Douyin hoặc Bilibili"><button id="vload" class="mini">Tải video</button><button id="vprofile" class="mini">Quét trang</button></div>
+<section id="voutput" class="page">
+<div class="row spread"><h2>Xuất & chia video</h2><button class="mini" data-open="schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 14v2.2l1.6 1"/><path d="M16 2v4"/><path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5"/><path d="M3 10h5"/><path d="M8 2v4"/><circle cx="16" cy="16" r="6"/></svg>Hẹn giờ đăng</button></div>
+<div class="columns">
+<div class="section">
+<div class="box">
+<h3 class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>Chất lượng video</h3>
+<div class="tiles" id="vquality"><button data-q="720"><b>720p</b><small>HD</small></button><button data-q="1080"><b>1080p</b><small>Full HD</small></button><button data-q="2160"><b>4K</b><small>Ultra HD</small></button></div>
+<div class="notice" id="vres"></div>
+<hr>
+<div class="row spread"><h3 class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg>Chia theo thời lượng</h3><span class="tag" id="vlength">00:00</span></div>
+<div class="tiles" id="vparts"><button data-p="1"><b>Xuất hết</b><small></small></button><button data-p="2"><b>2 phần</b><small></small></button><button data-p="3"><b>3 phần</b><small></small></button></div>
+<div id="vbar" class="splitline"></div>
+<div class="notice">Chia đều, giữ toàn bộ thời lượng gốc.</div>
+</div>
+<div class="box">
+<h3 class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="18" r="4"/><path d="M12 18V2l7 4"/></svg>Nhạc nền</h3>
+<label class="field"><button class="mini" id="vmusic">Chọn nhạc từ máy</button></label>
+<audio controls id="vaudio" hidden></audio>
+<label class="field"><span class="row spread muted">Âm lượng nhạc <span id="vvolumeval" class="value"></span></span><input id="vvolume" type="range" min="0" max="100" value="15"></label>
+<label class="row spread">Lặp nhạc đến hết video<input type="checkbox" id="vloop" checked></label>
+<label class="row spread">Tách nhạc gốc khi trộn<input type="checkbox" id="vstrip"></label><button id="vremove" class="mini" hidden>Gỡ nhạc</button>
+</div>
+</div>
+<div class="section">
+<div class="box">
+<div class="row"><video id="vposter" muted class="coverdemo"></video><div class="colfill"><small>TỆP NGUỒN</small><h3 id="vproject">Chưa có video</h3><div class="notice" id="vsummary"></div></div></div>
+<hr><div class="row spread"><h3>Tệp đầu ra</h3><span id="vcount" class="tag"></span></div>
+<div id="vfiles"></div>
+<div class="notice" id="voutputfolder"></div><button class="mini" id="vfolder">Chọn nơi lưu</button><button class="primary full" id="vstart"></button>
+<button class="full mini" data-open="cover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>Chọn ảnh bìa & viết mô tả</button>
+</div>
+<div class="box"><div class="row spread"><h3>Kênh đăng</h3><button class="mini" data-open="accounts">Liên kết</button></div><div class="item"><span class="brand fb">f</span>Facebook Reels<small class="push" id="vfbst"></small></div><div class="item"><span class="brand yt">▶</span>YouTube<small class="push" id="vytst"></small></div></div>
+</div></div>
+</section>
+<section id="vcover" class="page" hidden>
+<h2>Ảnh bìa & nội dung AI</h2>
+<div class="columns"><div class="box">
+<div class="framebox" id="vframe"><video id="vmovie" muted playsinline hidden preload="metadata"></video></div>
+<small id="vframehint">Chọn video gốc để lấy khung hình</small>
+<label class="field">Video gốc<button class="mini" id="vsource">Chọn video từ máy</button></label>
+<label class="field"><span class="row spread">Khung hình<span class="time" id="vstamp">00:00</span></span><input type="range" id="vmoment" value="0" min="0" step="0.1" disabled></label>
+<button id="vsnap" disabled class="full primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Tải khung hình gốc</button>
+<div class="notice" id="vframeinfo" aria-live="polite"></div>
+<img id="vpng" alt="Khung hình gốc đã trích" hidden style="width:100%;margin-top:10px;border-radius:8px">
+</div>
+<div class="box">
+<h3 class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg>Gợi ý cho AI</h3>
+<label class="field">Nội dung chính<textarea rows="3" id="vsyn" maxlength="350"></textarea></label>
+<label class="field">Định dạng ảnh bìa<select id="vaspect"><option>9:16 · Reels / Shorts</option><option>16:9 · YouTube</option></select></label>
+<button id="vgenerate" class="full mini">Gợi ý từ nội dung</button>
+<label class="field">Prompt tạo thumbnail<textarea id="vprompt" rows="5" maxlength="800"></textarea></label>
+<button class="mini" data-copy="prompt">Sao chép prompt</button>
+<label class="field">Mô tả đăng video<textarea id="vdesc" rows="4" maxlength="650"></textarea></label>
+<button class="mini" data-copy="desc">Sao chép mô tả</button>
+<div class="notice" id="vcopied" aria-live="polite"></div>
+</div></div></section>
+<section id="vaccounts" class="page" hidden><div class="row spread"><h2>Tài khoản liên kết</h2><span class="tag">OAuth · Trên máy</span></div>
+<div class="box" id="vconnections"></div>
+<p id="vnote" class="notify"></p>
+<div class="notice">Google dùng tệp JSON OAuth loại Desktop. Meta dùng JSON có app_id và app_secret, địa chỉ chuyển hướng http://localhost:48961/callback. Thông tin liên kết được mã hóa theo tài khoản Windows.</div>
+<button data-open="schedule" class="primary full">Mở lịch đăng</button></section>
+<section id="vschedule" class="page" hidden><div class="row spread"><h2>Lịch đăng</h2><button class="mini" data-open="accounts">Quản lý tài khoản</button></div>
+<div class="columns"><div class="box"><label class="field">Chọn lượt xuất<select id="vpublishfile"></select></label><hr><h3>Đăng lên</h3><div id="vplatforms"></div><div id="vytsettings" hidden><label class="field">Chế độ YouTube<select id="vprivacy"><option value="private">Riêng tư</option><option value="unlisted">Không công khai</option><option value="public">Công khai</option></select></label><label class="row">Dành cho trẻ em<input id="vkids" type="checkbox"></label><label class="row">Nội dung tổng hợp bằng AI<input id="vsynthetic" type="checkbox" checked></label></div>
+<label class="field">Ngày và giờ đầu tiên (Việt Nam)<input id="vdate" type="datetime-local"></label>
+<label class="field" id="vspacing">Khoảng cách giữa các phần<select id="vgap"><option value="30">30 phút</option><option value="60">1 giờ</option><option value="180">3 giờ</option><option value="1440">1 ngày</option></select></label>
+<label class="field">Tiêu đề<input id="vposttitle" type="text" maxlength="80"></label>
+<label class="field">Mô tả<textarea id="vpostdesc" rows="4" maxlength="650"></textarea></label>
+<button class="mini full" data-open="cover">Gợi ý nội dung AI</button></div>
+<div class="box"><h3>Thời gian dự kiến</h3><div class="notify">Bắt đầu tải lên đúng giờ đã chọn. Giữ máy hoạt động, mở VietClip và giữ nguyên tệp. Facebook đăng công khai lên Fanpage.</div><div id="vplan"></div><button id="vbook" class="primary full">Đặt lịch đăng</button><div id="vresult" aria-live="polite" class="notice"></div><div id="vbooked"></div></div></div></section>
+<section id="vedit" hidden>
+<div class="desk">
+<div class="box stage">
+<div class="row spread"><h3>Xem trước</h3><span class="tag" id="vpreviewres">9:16　·　1080p</span></div>
+<div class="screen"><video playsinline id="vplayer"></video><button id="vempty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></svg>Chọn video</button><div class="headline" id="vtitle"></div><div class="sub" id="vsub"></div></div>
+<div class="row controls"><button id="vprev" aria-label="Câu trước"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z"/><path d="M3 20V4"/></svg></button><button class="play" id="vplay" aria-label="Phát thử">▶</button><button id="vnext" aria-label="Câu sau"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v16"/><path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"/></svg></button><span class="time" id="vtime"></span></div>
+</div>
+<div class="box">
+<h3 class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg>Thiết lập video</h3><label class="field">Chế độ<select id="vmode"><option value="translate">Dịch Trung → Việt</option><option value="raw">Giữ nguyên nội dung</option><option value="srt">Dùng phụ đề SRT</option></select></label><label class="row spread">Dò logo Douyin<input id="vclean" type="checkbox"></label>
+<hr>
+<label class="row spread">Hiện tiêu đề<input id="vshow" type="checkbox" checked></label>
+<label class="field"><input id="vtext" aria-label="Tiêu đề video" type="text" maxlength="85" placeholder="Để trống để tự đặt tiêu đề"></label>
+<hr>
+<label class="row spread">Phụ đề Việt<input id="vsubs" type="checkbox" checked></label>
+<label class="field"><span class="row spread muted">Cỡ chữ <span class="value" id="vsizeval"></span></span><input type="range" min="10" max="20" id="vsize" value="13"></label>
+<label class="field"><span class="row spread muted">Vị trí từ đáy <span class="value" id="vposval"></span></span><input type="range" min="5" max="40" id="vpos" value="15"></label>
+<hr>
+<label class="field">Giọng lồng tiếng<select id="vvoice"><option>OmniVoice · Nữ Việt</option><option>OmniVoice · Nam Việt</option><option>Giữ tiếng gốc</option></select></label>
+<label class="field"><span class="row spread muted">Âm gốc <span id="vgainval" class="value"></span></span><input id="vgain" type="range" min="0" max="100" value="100"></label>
+</div>
+</div>
+<div class="box timeline"><div class="row spread"><h3 class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>Đồng bộ lời thoại</h3><span class="time"><button class="mini" id="vsrt">Nhập SRT</button></span></div>
+<div class="track"><div class="wave" id="vwave"></div><div class="captions" id="vclips"></div><div class="needle" id="vneedle"></div><input type="range" id="vseek" aria-label="Di chuyển theo thời gian" min="0" max="159" value="53"></div>
+<label class="field"><input id="vline" type="text" maxlength="512" aria-label="Sửa câu phụ đề đang chọn"></label></div>
+</section>
+<section class="page" id="vqueue" hidden><h2>Hàng chờ</h2><div class="box"><h3>Thêm video</h3><div class="field"><input id="vurl" type="text" placeholder="Một hoặc nhiều link, cách nhau bằng dấu cách" aria-label="Địa chỉ video"><button class="primary" id="vadd">Thêm vào hàng chờ</button></div><div id="vmsg" class="notice" aria-live="polite"></div></div><div class="row notify"><button id="vall" class="primary">Xuất hàng chờ</button><button id="vpause">Tạm dừng / Tiếp tục</button><button id="vcanceljob">Hủy video</button></div><div class="box" id="vjobs"></div></section>
+<section class="page" id="vvoices" hidden><h2>Giọng đọc</h2><div class="box"><h3>Tiếng Việt</h3><div id="vchoices"></div><div class="notice">Lựa chọn áp dụng cho video đang chỉnh sửa.</div></div></section>
+<section class="page" id="vai" hidden><div class="row spread"><h2>Quản lý AI</h2><label class="row">API trên máy<input type="checkbox" id="vapi"></label></div>
+
+<div class="box"><h3>Kết nối trong phiên</h3><div id="vclients"></div></div><div class="notice">Thu hồi quyền sẽ chặn lệnh mới. Video đang xuất vẫn tiếp tục.</div></section>
+<section class="page" id="vhistory" hidden><h2>Lịch sử lệnh</h2><div class="box"><div class="row spread"><h3>Hoạt động gần đây</h3><span class="tag">Trên máy</span></div><div id="vlogs"></div></div></section>
+<div class="notice row spread"><span id="vfoot">Douyin　/　Trung → Việt</span><span><button id="vexit">Thoát VietClip</button></span></div>
+</div></div>
+</div>
+<script src="/desktop3.js"></script></body></html>

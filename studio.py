@@ -114,7 +114,11 @@ if __name__=='__main__':
             tempfile.tempdir=tmp
             folder=app.process(src,*args,lambda t:emit('log',t),*opts,destination=Path(tmp),filename=name)
             target=export_queue.allocate(parent,folder.name)
-            video=export_queue.rename(folder,target.name)
+            multi=(folder/'Viet_part02.mp4').exists()
+            video=export_queue.rename(folder,target.name+(' - 01' if multi else ''))
+            if multi:
+                for part in folder.glob('Viet_part*'):
+                    part.rename(folder/(target.name+' - '+part.stem[-2:]+part.suffix))
             if not video.is_file():raise RuntimeError('Thiếu video')
             for item in folder.iterdir():
                 if item!=video:item.rename(target/item.name)

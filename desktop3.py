@@ -1,0 +1,276 @@
+"""VietClip 3 desktop UI. All local files are explicitly picked through native dialogs."""
+from pathlib import Path
+import os,json,secrets,sys,time,threading,subprocess,re,webbrowser,hmac,shutil,math,mimetypes
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from tkinter import filedialog,messagebox
+from urllib.parse import urlsplit
+import app,channels3,output3,export_queue
+ROOT=Path(__file__).resolve().parent
+DATA=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'VietClip'
+def filespec(t):
+    return {'video':'*.mp4 *.mov *.webm *.mkv *.avi *.m4v','music':'*.mp3 *.wav *.m4a *.aac *.ogg *.flac',
+            'srt':'*.srt','config':'*.json'}[t]
+
+class Desktop:
+    def __init__(self,r,folder=DATA):
+        self.r=r
+        self.folder=folder
+        folder.mkdir(exist_ok=True,parents=True)
+        self.channels=channels3.Channels(folder)
+        self.assets={}
+        self.token=secrets.token_urlsafe(32)
+        self.download=None
+        self.work=threading.Lock()
+        self.edit=r.editor3
+
+    def register(self,path,kind,origin=None):
+        path=Path(path)
+        if not path.is_file() or path.suffix.lower() not in [x[1:] for x in filespec(kind).split()]:
+            raise ValueError('Tệp không hợp lệ.')
+        key=secrets.token_hex(24)
+        self.assets[key]=(path,kind,origin)
+        result=dict(id=key,name=path.name)
+        if kind=='video':
+            try:
+                meta=next(app.imageio_ffmpeg.read_frames(str(path)))
+                result.update(seconds=meta['duration'],width=meta['size'][0],height=meta['size'][1])
+            except Exception:raise ValueError('Không đọc được video này.')
+            if origin:
+                title=path.parent/'caption.txt'
+                if title.exists():result['name']=title.read_text('utf8')[:120] or path.name
+        return result
+
+    def select(self,kind):
+        w=app.tk.Toplevel(self.r)
+        w.withdraw()
+        w.attributes('-topmost',True)
+        try:return filedialog.askopenfilename(parent=w,title='VietClip • Chọn tệp',filetypes=[('VietClip',filespec(kind))])
+        finally:w.destroy()
+
+    def options(self,d):
+        q=int(d['quality']);parts=int(d['parts'])
+        if q not in (720,1080,2160) or parts not in (1,2,3):raise ValueError('Kiểm tra cấu hình xuất.')
+        song=None
+        if d.get('music'):
+            song,kind,_=self.assets[d['music']]
+            if kind!='music':raise ValueError('Chọn lại nhạc nền.')
+        mode=d['mode']
+        cues=d.get('cues',[]) if mode=='srt' else []
+        if mode=='srt' and not cues:raise ValueError('Hãy chọn tệp phụ đề SRT.')
+        if mode not in ('raw','srt','translate'):raise ValueError('Sai chế độ')
+        for a,b,t in cues:
+            if not 0<=a<b<86400 or not isinstance(t,str):raise ValueError('Sai mốc SRT')
+        settings=dict(quality=q,parts=parts,raw=mode=='raw',cues=cues,studio=True,
+            loop=bool(d['loop']),subs=bool(d['subs']),pos=max(5,min(40,int(d['pos']))),
+            size=max(7,min(20,round(int(d['size'])*.77))))
+        voice=d['voice'] if mode!='raw' else 'Giữ tiếng nhân vật'
+        if voice not in app.voices:raise ValueError('Chọn giọng đọc.')
+        title=(d['title'].strip()[:140] or None) if d['show'] else ''
+        return [[voice,max(0,min(1,int(d['gain'])/100))],[bool(d['clean']),mode=='translate',1,str(song) if song else None,
+            max(0,min(1,int(d['volume'])/100)),bool(d['strip']),False,title,settings]]
+
+    def links(self,raw):
+        from urllib.parse import urlparse
+        items=export_queue.douyin_links(raw)
+        if not items or len(items)>100:raise ValueError('Nhập 1–100 link video Douyin hoặc Bilibili.')
+        for s in items:
+            u=urlparse(s)
+            if u.scheme!='https' or not (app.bili_source.links(s) or re.fullmatch(r'https://(?:www\.douyin\.com/video/[0-9]{19}|v\.douyin\.com/[\w-]+/?)',s)):
+                raise ValueError('Cần link video. Với trang cá nhân, bấm Quét trang.')
+        return items
+
+    def command(self,cmd,d):
+        api=self.r.vietclip_api
+        if cmd=='state':
+            state=self.edit('state')
+            state.update(voices=list(app.voices),channels=self.channels.summary(),api=bool(api.server),
+                clients=[dict(id=i['name'],state=i['state']) for i in api.access.clients.values()],
+                download=self.download)
+            if d.get('history'):
+                state['history']=api.access.connect().execute('SELECT stamp,client,action,result FROM events ORDER BY id DESC LIMIT 1000').fetchall()
+            return state
+        if cmd=='pick':
+            kind=d['kind']
+            if kind not in ('video','music','srt'):raise ValueError('Sai loại')
+            path=self.select(kind)
+            if not path:return None
+            if kind=='srt':return output3.subtitles(path)
+            return self.register(path,kind)
+        if cmd=='load':
+            if self.download and self.download.get('busy'):raise ValueError('Đang tải video.')
+            link=self.links(d['url'])[0]
+            self.download={'busy':True}
+            def get():
+                try:
+                    base=self.folder/'sources'/secrets.token_hex(8)
+                    base.mkdir(parents=True)
+                    path=app.source(link,base)
+                    self.download=dict(asset=self.register(path,'video',link))
+                except Exception as exc:self.download=dict(error=str(exc)[:230])
+            threading.Thread(target=get,daemon=True).start()
+            return
+        if cmd=='ack':self.download=None;return
+        if cmd=='create':
+            items=[]
+            if d.get('source'):
+                src,kind,origin=self.assets[d['source']]
+                if kind!='video':raise ValueError('Chọn video trước.')
+                cfg=self.options(d)
+                settings=cfg[1][-1]
+                if origin:settings['cached']=str(src)
+                settings['name']=d['title'].strip()[:90] or d['name'][:90] or src.stem
+                items.append([origin or str(src),cfg,settings['name']])
+            else:
+                for url in self.links(d['url']):
+                    cfg=self.options(d)
+                    items.append([url,cfg,'Video '+url.split('/')[-1][:32]])
+            return self.edit('add',dict(items=items,now=d.get('now')))
+        if cmd=='folder':
+            w=app.tk.Toplevel(self.r)
+            w.withdraw()
+            w.attributes('-topmost',True)
+            try:return self.edit('folder',w)
+            finally:w.destroy()
+        if cmd in ('legacy','pause','cancel','show','start'):return self.edit(cmd,d.get('value'))
+        if cmd=='profile':
+            self.edit('legacy')
+            return self.edit('profile',d['url'])
+        if cmd=='thumb':
+            path,kind,_=self.assets[d['source']]
+            if kind!='video':raise ValueError('Cần video.')
+            w=app.tk.Toplevel(self.r)
+            w.withdraw()
+            w.attributes('-topmost',True)
+            dest=filedialog.asksaveasfilename(parent=w,initialfile=path.stem+'-thumbnail.png',defaultextension='.png',filetypes=[('PNG','*.png')])
+            w.destroy()
+            if not dest:return
+            if Path(dest).suffix.lower()!='.png':raise ValueError('Chọn tên tệp PNG.')
+            app.ff(ROOT,'-ss',str(max(0,float(d['time']))),'-i',str(path),'-frames:v','1','-update','1',dest)
+            if not Path(dest).is_file():raise ValueError('Hãy chọn khung hình trước điểm cuối.')
+            return dest
+        if cmd=='ai':
+            if d['on']!=bool(api.server):self.r.vietclip_panel.toggle()
+            return
+        if cmd=='revoke':
+            for k,i in api.access.clients.items():
+                if i['name']==d['id']:api.access.revoke(k);return
+            raise ValueError('Kết nối này không còn hoạt động.')
+        if cmd in ('setup','link','unlink'):
+            p=d['platform']
+            if p not in ('fb','yt'):raise ValueError('Sai nền tảng')
+            if cmd=='setup':
+                path=self.select('config')
+                if path:self.channels.setup(p,path)
+            elif cmd=='link':self.channels.connect(p)
+            else:self.channels.unlink(p)
+            return
+        if cmd=='outputs':return [p.name for p in self.edit('files',d['uid'])]
+        if cmd=='schedule':return self.channels.book(self.edit('files',d['uid']),d)
+        if cmd=='unschedule':return self.channels.cancel(d['uid'])
+        if cmd=='exit':
+            self.r.after(300,self.r.vcclose)
+            return
+        raise ValueError('Không hỗ trợ lệnh.')
+
+    def start(self):
+        ui=self
+        class HTTP(BaseHTTPRequestHandler):
+            def log_message(self,*a):pass
+            def valid(self):
+                return self.headers.get('Host')==f'127.0.0.1:{self.server.server_port}'
+            def senddata(self,body,kind='application/json',code=200):
+                self.send_response(code)
+                self.send_header('Content-Type',kind)
+                self.send_header('Cache-Control','no-store')
+                self.send_header('X-Content-Type-Options','nosniff')
+                self.send_header('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+                self.send_header('Content-Length',str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def do_GET(self):
+                if not self.valid():return self.send_error(403)
+                if self.path in ('/','/desktop3.js','/VietClip.ico'):
+                    f=ROOT/(self.path[1:] or 'desktop3.html')
+                    return self.senddata(f.read_bytes(),mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
+                key=self.path.removeprefix('/asset/')
+                if key not in ui.assets:return self.send_error(404)
+                file,kind,_=ui.assets[key]
+                length=file.stat().st_size
+                m=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('Range',''))
+                a,b=(int(m[1]),min(length-1,int(m[2] or length-1))) if m else (0,length-1)
+                if a>b:return self.send_error(416)
+                self.send_response(206 if m else 200)
+                self.send_header('Content-Type',mimetypes.guess_type(file.name)[0] or 'application/octet-stream')
+                self.send_header('Cross-Origin-Resource-Policy','same-origin')
+                self.send_header('X-Content-Type-Options','nosniff')
+                self.send_header('Accept-Ranges','bytes')
+                self.send_header('Cache-Control','no-store')
+                if m:self.send_header('Content-Range',f'bytes {a}-{b}/{length}')
+                self.send_header('Content-Length',str(b-a+1))
+                self.end_headers()
+                try:
+                    with file.open('rb') as f:
+                        f.seek(a)
+                        while a<=b:
+                            block=f.read(min(262144,b-a+1))
+                            if not block:break
+                            self.wfile.write(block);a+=len(block)
+                except (ConnectionError,OSError):pass
+            def do_POST(self):
+                if not self.valid() or self.headers.get('Origin')!=ui.origin or not hmac.compare_digest(self.headers.get('X-VietClip','').encode(),ui.token.encode()):return self.send_error(403)
+                try:
+                    length=int(self.headers.get('Content-Length','0'))
+                    if not 0<length<=8000000:raise ValueError('Dữ liệu quá lớn')
+                    data=json.loads(self.rfile.read(length))
+                    reply={}
+                    done=threading.Event()
+                    def handle():
+                        try:reply['value']=ui.command(self.path[1:],data)
+                        except Exception as exc:reply['error']=str(exc)[:400]
+                        finally:done.set()
+                    ui.r.after(0,handle)
+                    if not done.wait(300):raise ValueError('Hết thời gian chờ.')
+                    self.senddata(json.dumps(reply,default=str).encode())
+                except Exception as e:self.senddata(json.dumps(dict(error=str(e)[:180])).encode(),code=400)
+        self.server=ThreadingHTTPServer(('127.0.0.1',0),HTTP)
+        self.origin='http://127.0.0.1:'+str(self.server.server_port)
+        threading.Thread(target=self.server.serve_forever,daemon=True).start()
+        self.url=self.origin+'/#'+self.token
+        def tick():
+            try:self.channels.tick()
+            finally:self.r.after(8000,tick)
+        self.r.after(2000,tick)
+
+    def open(self):
+        edge=Path(os.environ.get('ProgramFiles(x86)',''))/'Microsoft/Edge/Application/msedge.exe'
+        if edge.exists():
+            subprocess.Popen([str(edge),'--app='+self.url,'--window-size=1250,900','--no-first-run'])
+        else:webbrowser.open(self.url)
+
+def launch(root):
+    ui=root.ui=Desktop(root)
+    ui.start()
+    root.title('VietClip 3.0 • Công cụ nâng cao và dịch vụ lịch đăng')
+    app.ttk.Button(root,text='Mở Studio 3.0',command=ui.open).place(x=185,y=28,width=100,height=34)
+    root.iconify()
+    def wake():
+        if sys.platform=='win32' and hasattr(root,'wake_event') and ctypes.windll.kernel32.WaitForSingleObject(root.wake_event,0)==0:ui.open()
+        root.after(800,wake)
+    if __name__=='__main__':
+        root.wake_event=event
+        wake()
+    root.after(250,ui.open)
+
+if __name__=='__main__':
+    import ctypes
+    from ctypes import wintypes
+    ctypes.windll.kernel32.CreateEventW.restype=wintypes.HANDLE
+    ctypes.windll.kernel32.WaitForSingleObject.argtypes=[wintypes.HANDLE,wintypes.DWORD]
+    ctypes.windll.kernel32.SetEvent.argtypes=[wintypes.HANDLE]
+    event=ctypes.windll.kernel32.CreateEventW(None,False,False,'Local\\VietClip3Wake')
+    mutex=ctypes.windll.kernel32.CreateMutexW(None,False,'Local\\VietClip3Studio')
+    if ctypes.windll.kernel32.GetLastError()==183:
+        ctypes.windll.kernel32.SetEvent(event)
+    else:
+        sys.modules['desktop3']=sys.modules[__name__]
+        app.main(desktop=True)

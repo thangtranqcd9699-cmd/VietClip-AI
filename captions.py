@@ -70,19 +70,23 @@ def translate(t):
         time.sleep(2**attempt)
     raise ValueError('Không dịch được văn bản.')
 
-def layout(d,title,duration,wide):
+def layout(d,title,duration,wide,settings=None):
+    settings=settings or {}
     import textwrap
     from app import stamp
     title=textwrap.fill(title,21)
-    if wide and title:
+    if (wide or settings.get('studio')) and title:
         (d/'title.srt').write_text(f'1\n00:00:00,000 --> {stamp(max(.5,duration-3))}\n{title}\n',encoding='utf8')
     head="subtitles=title.srt:force_style='FontName=Arial,FontSize=15,Bold=1,PrimaryColour=&H0086DDFF,Outline=0,Shadow=1,Alignment=6,MarginV=23'"
     margin=223 if wide else 229
-    sub=f"subtitles=vi.srt:force_style='FontName=Arial,FontSize=10,Bold=1,Outline=0.7,Shadow=0,Alignment=6,WrapStyle=0,MarginV={margin},MarginL=8,MarginR=8'"
+    size=int(settings.get('size',10))
+    if 'pos' in settings:margin=round(288*float(settings['pos'])/100)
+    sub=f"subtitles=vi.srt:force_style='FontName=Arial,FontSize={size},Bold=1,Outline=0.7,Shadow=0,Alignment={2 if 'pos' in settings else 6},WrapStyle=0,MarginV={margin},MarginL=8,MarginR=8'"
+    if not settings.get('subs',True) or not (d/'vi.srt').stat().st_size:sub=''
+    layers=','.join(filter(None,[head if title and (wide or settings.get('studio')) else '',sub])) or 'null'
     if wide:
-        layers = head + "," + sub if title else sub
         return "split=2[b][f];[b]scale=216:384:force_original_aspect_ratio=increase,crop=216:384,boxblur=16:2,eq=brightness=-0.22:saturation=0.8,scale=1080:1920,setsar=1[bg];[f]scale=1080:900:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2-36,"+layers
-    return "split=2[b][f];[b]scale=216:384,boxblur=16:2,scale=1080:1920,setsar=1[bg];[f]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,"+sub
+    return "split=2[b][f];[b]scale=216:384,boxblur=16:2,scale=1080:1920,setsar=1[bg];[f]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,"+layers
 
 
 def pacing(rows,duration):

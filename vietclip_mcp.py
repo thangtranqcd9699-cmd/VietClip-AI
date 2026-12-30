@@ -5,9 +5,15 @@ ROOT=Path(__file__).resolve().parent
 sys.path[:0]=[str(ROOT/'ai_engine'),str(ROOT)]
 import site
 site.addsitedir(str(ROOT/'ai_engine'))
-from ai_local import request
+from ai_local import request as local_request
 from mcp.server.fastmcp import FastMCP
 mcp=FastMCP('VietClip')
+
+def request(action,**args):
+    params=mcp.get_context().session.client_params
+    name=params.clientInfo.name if params else 'MCP'
+    return local_request(action,client_name=name,**args)
+
 
 @mcp.tool()
 def vietclip_status(offset:int=0)->dict:

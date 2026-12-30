@@ -1,7 +1,7 @@
 from pathlib import Path
 MUSIC=Path(__file__).resolve().parent/'music-48s-d7351d8d2424.wav'
 
-def mix(meta,duration,voice,gain,dub,music,level,cleaned=None):
+def mix(meta,duration,voice,gain,dub,music,level,cleaned=None,loop=True):
     args=[]
     parts=[]
     def track(n,vol):
@@ -19,7 +19,7 @@ def mix(meta,duration,voice,gain,dub,music,level,cleaned=None):
         track(n,dub)
         n+=1
     if music and level:
-        args.extend(['-stream_loop','-1','-i',str(music)])
+        args.extend((['-stream_loop','-1'] if loop else [])+['-i',str(music)])
         track(n,level)
     if not parts:return ['-an']
     graph=';'.join(parts)+';'+''.join(f'[a{i}]' for i in range(len(parts)))

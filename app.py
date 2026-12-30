@@ -83,7 +83,8 @@ def stamp(t):
     m,r=divmod(r,60000)
     return f'{h:02}:{m:02}:{r//1000:02},{r%1000:03}'
 
-def export(src,d,out,rows,voice,gain,log,clean=True,boxes=None,dub=1,music=None,level=0,strip_music=True,overlay_title=None):
+def export(src,d,out,rows,voice,gain,log,clean=True,boxes=None,dub=1,music=None,level=0,strip_music=True,overlay_title=None,settings=None):
+    settings=settings or {}
     meta=next(imageio_ffmpeg.read_frames(str(src)))
     duration=meta['duration']
     mask=''
@@ -149,23 +150,40 @@ def export(src,d,out,rows,voice,gain,log,clean=True,boxes=None,dub=1,music=None,
     if strip_music and music and level and gain and meta.get('audio_codec'):
         from separation import separate
         cleaned=separate(src,d,FF,duration,log)
-    audio=mix(meta,duration,voice,gain,dub,music,level,cleaned)
+    audio=mix(meta,duration,voice,gain,dub,music,level,cleaned,settings.get('loop',True))
     from accelerate_video import encode
-    vf=(mask+',' if mask else '')+layout(d,title if overlay_title is None else overlay_title,duration,wide)
-    encode(ff,d,src,audio,duration,vf,out,log)
+    vf=(mask+',' if mask else '')+layout(d,title if overlay_title is None else overlay_title,duration,wide,settings)
+    import output3
+    count=int(settings.get('parts',1))
+    if count not in (1,2,3) or (count>1 and duration<count*.5):raise ValueError('Video quá ngắn để chia')
+    encode(ff,d,src,audio,duration,output3.filters(vf,settings),out,log,count)
+    if count>1:
+        log(f'Chia thành {count} phần')
+        output3.split(out,duration,count,rows,ff)
 
-def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_music=True,fast=False,overlay_title=None,*,destination=OUT,filename=None):
+def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_music=True,fast=False,overlay_title=None,settings=None,*,destination=OUT,filename=None):
     with tempfile.TemporaryDirectory() as tmp:
         d=Path(tmp)
         log('Đọc video…')
-        src=source(s,d)
+        settings=settings or {}
+        if settings.get('cached'):
+            import shutil
+            src=Path(settings['cached'])
+            for key in ['original.json','video_id.txt','caption.txt']:
+                if (src.parent/key).is_file():shutil.copyfile(src.parent/key,d/key)
+        else:src=source(s,d)
         from captions import scan,pacing
         from accelerate_video import transcribe
         from contextual import checked,reconcile,translate_scene,save_report
         meta=next(imageio_ffmpeg.read_frames(str(src)))
         duration=meta['duration']
         review=checked(d,duration)
-        if review:
+        if settings.get('raw') or settings.get('cues'):
+            headline=settings.get('name') or src.stem
+            rows=[(a,min(b,duration),t) for a,b,t in settings.get('cues',[]) if a<duration and b>a and t.strip()]
+            audit,boxes=[],None
+            if not rows and not settings.get('raw'):raise ValueError('Phụ đề nằm ngoài video')
+        elif review:
             log('Dùng phụ đề đã hiệu đính cho video này')
             headline,rows,audit,boxes=review
             if not hide:boxes=None
@@ -183,21 +201,23 @@ def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_mus
             headline,rows,audit=polish(rows,audit,headline,log,fast)
         if not headline and rows:headline=textwrap.shorten(' '.join(t for a,b,t in rows),width=52,placeholder='…')
         if headline:(d/'headline.txt').write_text(headline.strip('~～ '),encoding='utf8')
-        if not rows: raise ValueError('Không có đoạn thoại hợp lệ.')
+        if not rows and not settings.get('raw'): raise ValueError('Không có đoạn thoại hợp lệ. Chọn Giữ nguyên nội dung để xuất không dịch.')
         from export_queue import allocate
         out=allocate(destination,filename or headline or time.strftime('%Y%m%d-%H%M%S'))
         save_report(out,audit)
         douyin_profile.originals(d,out,log)
         if 'douyin.com/' in s or bili_source.links(s):
             (out/'Nguon.txt').write_text(s,encoding='utf8')
-        export(src,d,out,rows,voices[v],g,log,clean,boxes,dub,music,level,strip_music,overlay_title)
+        if settings.get('raw'):v='Giữ tiếng nhân vật'
+        export(src,d,out,rows,voices[v],g,log,clean,boxes,dub,music,level,strip_music,overlay_title,settings)
         from editorial import cover
         log('Ảnh bìa • chọn khung hình')
         cover(out/'Viet.mp4',headline if overlay_title is None else overlay_title,meta['size'][0]>meta['size'][1],d,ff)
         return out
 
-def main():
+def main(desktop=False):
     r=tk.Tk()
+    r.studio3=desktop
     if (ROOT/'VietClip.ico').is_file():
         r.iconbitmap(str(ROOT/'VietClip.ico'))
     r.title('VietClip 2.0  •  Trung → Việt  |  Dịch ngữ cảnh + GPU')
@@ -354,6 +374,9 @@ def main():
     start,status=attach(r,entry,val,button,label,OUT,snapshot,process,begin,finish,preview,performance)
     for i,(name,url) in enumerate(sites.items()):
         button(name,32+i*214,598,202,lambda u=url:webbrowser.open(u))
+    if desktop:
+        import desktop3
+        desktop3.launch(r)
     r.mainloop()
     winsound.PlaySound(None,0)
     audition.cleanup()

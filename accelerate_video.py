@@ -16,7 +16,7 @@ def transcribe(src,d,ff,log):
         if device=='cpu': raise RuntimeError(p.stderr.decode('utf8','replace')[-400:])
         print(p.stderr.decode('utf8','replace')[-300:])
 
-def encode(ff,d,src,audio,duration,vf,out,log):
+def encode(ff,d,src,audio,duration,vf,out,log,count=1):
     def render(folder,*params):
         import tempfile
         with tempfile.TemporaryFile() as err:
@@ -25,20 +25,21 @@ def encode(ff,d,src,audio,duration,vf,out,log):
                     if line.startswith(b'out_time_us='):
                         value=line.strip().split(b'=')[-1]
                         if value.isdigit():
-                            log(f'Xuất Full HD • {int(value)//1000000}/{max(1,round(duration))} giây')
+                            log(f'Xuất video • {int(value)//1000000}/{max(1,round(duration))} giây')
                 if child.wait():
                     err.seek(0)
                     raise RuntimeError(err.read().decode(errors='replace')[-600:])
     import imageio_ffmpeg
     ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
     args=['-filter_threads',str(threads()),'-i',str(src),*audio,'-t',str(duration),'-map','0:v:0','-vf',vf]
+    if count>1:args.extend(['-force_key_frames',','.join(f'{i*duration/count:.6f}' for i in range(1,count))])
     tail=['-pix_fmt','yuv420p','-c:a','aac','-b:a','160k','-movflags','+faststart',str(out/'Viet.mp4')]
     try:
-        log('Xuất Full HD • GPU NVIDIA NVENC')
-        render(d,*args,'-c:v','h264_nvenc','-preset','p4','-cq','19','-b:v','0',*tail)
+        log('Xuất video • GPU NVIDIA NVENC')
+        render(d,*args,'-c:v','h264_nvenc','-forced-idr','1','-preset','p4','-cq','19','-b:v','0',*tail)
     except RuntimeError as exc:
         if not any(k in str(exc).lower() for k in ['nvenc','cuda','encoder','device','gpu','memory']):raise
-        log('Xuất Full HD • CPU dự phòng')
+        log('Xuất video • CPU dự phòng')
         render(d,*args,'-c:v','libx264','-threads',str(threads()),'-preset','veryfast','-crf','19',*tail)
 
 if __name__=='__main__':

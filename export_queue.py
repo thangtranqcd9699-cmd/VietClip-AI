@@ -65,9 +65,9 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
         t=str(dest)
         location.config(text='Nơi lưu   '+(t if len(t)<78 else '…'+t[-75:]))
     showpath()
-    def choose():
+    def choose(parent=None):
         nonlocal dest
-        path=filedialog.askdirectory(initialdir=str(dest if dest.exists() else default.parent),parent=r)
+        path=filedialog.askdirectory(initialdir=str(dest if dest.exists() else default.parent),parent=parent or r)
         if path:
             dest=Path(path)
             save(settings,dest)
@@ -100,6 +100,11 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
     tree.pack(fill='both',expand=True)
     jobs={}
     db=default.parent/'library.json'
+    if getattr(r,'studio3',False):
+        prior=db
+        db=default.parent/'library3.json'
+        if prior.exists() and not db.exists():
+            studio.write(db,studio.read(prior))
     render=None
     def persist():
         try:studio.write(db,list(jobs.values()))
@@ -304,12 +309,16 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
         if running and render and messagebox.askyesno('Hủy video','Hủy video này và chuyển sang video kế tiếp?',parent=r):
             render.cancel()
     def close():
+        if hasattr(r,'ui') and r.ui.channels.busy:
+            messagebox.showwarning('VietClip','Đang gửi video lên kênh. Đợi tải xong trước khi thoát.',parent=r)
+            return
         if running and render:
             if not messagebox.askyesno('Đóng VietClip','Dừng xuất? Video dang dở sẽ trở về hàng chờ và chạy lại từ đầu.',parent=r):return
             render.cancel()
         api.stop()
         persist()
         r.destroy()
+    r.vcclose=close
     r.protocol('WM_DELETE_WINDOW',close)
     since=paused_at=0
     current=None
@@ -537,18 +546,51 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
 
     api=ai_local.LocalAPI(r,dispatch)
     r.vietclip_api=api
-    def toggle_api():
-        if api.server:
-            api.stop()
-            ai_button.configure(text='AI / API • Tắt')
-            status.config(text='Đã tắt AI • Video đang xuất vẫn tiếp tục')
-        else:
-            try:api.start()
-            except OSError as exc:return messagebox.showerror('AI / API',str(exc),parent=r)
-            ai_button.configure(text='AI / API • Bật')
-            status.config(text='AI cục bộ đang bật • Cho phép xem hàng chờ và điều khiển xuất video')
-    ai_button=ttk.Button(r,text='AI / API • Tắt',command=toggle_api)
-    ai_button.place(x=357,y=107,width=122,height=32)
-
+    from ai_access import Panel
+    r.vietclip_panel=Panel(r,api,status)
+    def editor(action, data=None):
+        nonlocal batch
+        if action=='state':
+            return dict(folder=str(dest),running=running,progress=pct if running else 0,
+                message=status.cget('text'),jobs=[dict(uid=j['uid'],name=j['name'],state=j['state'],
+                error=j.get('error','') if j['state']=='Lỗi' else '',ready=bool(j.get('path')))
+                for j in reversed(list(jobs.values()))])
+        if action=='files':
+            j=next((j for j in jobs.values() if j['uid']==data),None)
+            if not j or not j.get('path') or not j['path'].is_file():raise ValueError('Không tìm thấy video đã xuất')
+            p=j['path']
+            return [p]+[v for v in sorted(p.parent.glob('*.mp4')) if v!=p and v.stem in (p.stem[:-2]+'02',p.stem[:-2]+'03') and p.stem.endswith(' - 01')]
+        if action=='folder':choose(data);return str(dest)
+        if action=='legacy':
+            r.deiconify();r.lift();return
+        if action=='profile':return dispatch('profile',dict(url=data))
+        if action=='show':reveal(editor('files',data)[0]);return
+        if action=='pause':pause();return
+        if action=='cancel':cancel();return
+        if action=='start':
+            if running:raise ValueError('Đang xuất video')
+            selected=[j for j in jobs.values() if j['uid'] in data and j['state'] in ('Chờ','Lỗi','Đã hủy')]
+            if not selected:raise ValueError('Không có video chờ')
+            for j in selected:
+                j['state']='Chờ'
+                j.setdefault('config',snapshot())
+            batch={j['id'] for j in selected}
+            persist()
+            advance()
+            return
+        if action=='add':
+            if running:raise ValueError('Đang xuất. Đợi lượt này hoàn tất trước khi thêm video.')
+            new=[]
+            for src,config,name in data['items']:
+                j=dict(src=src,name=name,auto=True,state='Chờ',config=config)
+                key=insert(j)
+                tree.item(key,values=row(j),tags=('Chờ',))
+                new.append(j['uid'])
+            if new:
+                draw(j)
+                if data['now']:editor('start',new)
+            return new
+        raise ValueError('Không hỗ trợ thao tác này')
+    r.editor3=editor
     return start,status
 
