@@ -18,7 +18,7 @@ VietClip3.cmd ưu tiên Python trong bộ công cụ Codex rồi mới tìm pyth
 
 Chọn tệp JSON OAuth loại Desktop app của Google cho YouTube. Với Facebook Page, dùng JSON riêng chứa app_id và app_secret của Meta và cấu hình địa chỉ trả về http://localhost:48961/callback nếu ứng dụng Meta cho phép. Chỉ dùng cấu hình riêng trên máy tin cậy. Đăng nhập và cấp quyền trên trang của nhà cung cấp. Không lưu các tệp này vào Git.
 
-Kiểm tra đúng kênh và quyền riêng tư trước khi hẹn giờ. Facebook Reels đăng công khai trên Trang. YouTube mặc định riêng tư. Máy phải thức, có mạng và VietClip đang chạy vào giờ hẹn. Đây là lúc bắt đầu tải lên. Lịch trễ quá 5 phút sẽ bị bỏ qua. Giữ nguyên đường dẫn video đến khi tải xong. Việc đăng thật phụ thuộc vào quyền được cấp cho ứng dụng và tài khoản.
+Kiểm tra đúng kênh và quyền riêng tư trước khi hẹn giờ. Facebook Reels đăng công khai trên Trang. YouTube mặc định riêng tư. Máy phải thức, có mạng và VietClip đang chạy vào giờ hẹn. Đây là lúc bắt đầu tải lên. Lịch trễ quá 5 phút sẽ bị bỏ qua, trừ khi đang đợi một video khác tải lên xong. Giữ nguyên đường dẫn video đến khi tải xong. Việc đăng thật phụ thuộc vào quyền được cấp cho ứng dụng và tài khoản.
 
 ## Kiểm tra
 

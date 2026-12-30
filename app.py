@@ -161,7 +161,7 @@ def export(src,d,out,rows,voice,gain,log,clean=True,boxes=None,dub=1,music=None,
         log(f'Chia thành {count} phần')
         output3.split(out,duration,count,rows,ff)
 
-def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_music=True,fast=False,overlay_title=None,settings=None,*,destination=OUT,filename=None):
+def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_music=True,fast=False,overlay_title=None,settings=None,*,destination=OUT,filename=None,preview=False):
     with tempfile.TemporaryDirectory() as tmp:
         d=Path(tmp)
         log('Đọc video…')
@@ -181,7 +181,7 @@ def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_mus
         if settings.get('raw') or settings.get('cues'):
             headline=settings.get('name') or src.stem
             rows=[(a,min(b,duration),t) for a,b,t in settings.get('cues',[]) if a<duration and b>a and t.strip()]
-            audit,boxes=[],None
+            audit,boxes=[],settings.get('preview_boxes')
             if not rows and not settings.get('raw'):raise ValueError('Phụ đề nằm ngoài video')
         elif review:
             log('Dùng phụ đề đã hiệu đính cho video này')
@@ -202,6 +202,7 @@ def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_mus
         if not headline and rows:headline=textwrap.shorten(' '.join(t for a,b,t in rows),width=52,placeholder='…')
         if headline:(d/'headline.txt').write_text(headline.strip('~～ '),encoding='utf8')
         if not rows and not settings.get('raw'): raise ValueError('Không có đoạn thoại hợp lệ. Chọn Giữ nguyên nội dung để xuất không dịch.')
+        if preview:return headline,rows,boxes
         from export_queue import allocate
         out=allocate(destination,filename or headline or time.strftime('%Y%m%d-%H%M%S'))
         save_report(out,audit)

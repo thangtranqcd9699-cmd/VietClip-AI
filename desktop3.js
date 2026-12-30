@@ -11,15 +11,58 @@ function node(parent,tag,text,cls=''){const n=document.createElement(tag);n.clas
 function act(p,label,handler,cls='mini'){const b=node(p,'button',label,cls);b.onclick=handler;return b}
 function clear(id){const p=el(id);p.replaceChildren();return p}
 function say(text){el('notice').textContent=text;el('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>el('notice').hidden=true,8500)}
+const connection=node(root,'div','Đã mất kết nối. Mở lại VietClip 3.0 từ Desktop để kết nối lại.')
+connection.id='vconnection';connection.hidden=true;root.prepend(connection)
 async function call(action,params={}){
- const response=await fetch('/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-VietClip':token},body:JSON.stringify(params)})
+ const audio=action==='music'
+ let response
+ try{
+  response=await fetch('/'+action,{method:'POST',headers:{'Content-Type':audio?'application/octet-stream':'application/json','X-VietClip':token},body:audio?params:JSON.stringify(params)})
+  connection.hidden=true
+ }catch{connection.hidden=false;throw Error(connection.textContent)}
  if(response.status===403)throw Error('Phiên đã đóng. Mở lại từ VietClip.')
  const result=await response.json()
  if(result.error)throw Error(result.error)
  return result.value
 }
 window.onunhandledrejection=e=>say(e.reason?.message||'Không kết nối được VietClip.')
+const demo=new Audio()
+let playingName='',generated=false,analyzing=false
+function demoLabels(){
+ for(const b of all('[data-sample]'))b.textContent=playingName&&b.dataset.sample===playingName?'■ Dừng':'▶ Nghe thử'
+}
+function stopDemo(){
+ demo.pause()
+ playingName=''
+ demoLabels()
+}
+demo.onended=stopDemo
+const demos=new Map()
+async function listen(name){
+ const same=playingName===name
+ stopDemo()
+ if(same)return
+ player.pause();music.pause()
+ playingName=name
+ demoLabels()
+ try{
+  if(!demos.has(name)){
+   const r=await fetch('/asset/'+state.samples[name])
+   if(!r.ok)throw Error('Mẫu giọng không còn trong phiên này.')
+   demos.set(name,URL.createObjectURL(new Blob([await r.arrayBuffer()],{type:'audio/wav'})))
+  }
+  if(playingName!==name)return
+  demo.src=demos.get(name)
+  await demo.play()
+ }catch(err){
+  if(err.name!=='AbortError'&&playingName===name){stopDemo();say(err instanceof TypeError?connection.textContent:'Không phát được mẫu '+name+' · '+err.message)}
+ }
+}
+el('browsevoices').onclick=()=>go('voices')
+el('listen').onclick=()=>listen(el('voice').value)
+player.addEventListener('play',stopDemo)
 function go(page){
+ stopDemo()
  tab=page
  if(page!=='edit')player.pause()
  if(page!=='output')music.pause()
@@ -35,7 +78,8 @@ root.classList.toggle('light',localStorage.vietclipTheme==='light')
 el('theme').onclick=()=>{root.classList.toggle('light');localStorage.vietclipTheme=root.classList.contains('light')?'light':'dark'}
 function sourceChange(a){
  source=a;cues=[];idx=-1
- for(const v of [player,movie,el('poster')])v.src='/asset/'+a.id
+ generated=false;clear('lines');el('progress').textContent=''
+ for(const v of [player,movie,el('poster')]){v.preload='metadata';v.src='/asset/'+a.id}
  document.querySelector('.project').textContent=a.name.slice(0,55)
  el('empty').hidden=true
  el('project').textContent=a.name
@@ -45,6 +89,8 @@ function sourceChange(a){
  el('framehint').textContent=a.width+' × '+a.height+' · '+clock(a.seconds)
  el('clean').checked=false
  el('mode').value=a.remote?'translate':'raw'
+ el('subs').checked=!!a.remote
+ if(!a.remote)el('voice').value='Giữ tiếng nhân vật'
  el('moment').max=el('seek').max=Math.max(0,a.seconds-.05)
  el('moment').value=el('seek').value=0
  el('moment').disabled=el('snap').disabled=movie.hidden=false
@@ -63,7 +109,40 @@ el('srt').onclick=async()=>{
  if(!source)return say('Chọn video trước khi nhập phụ đề.')
  const lines=await call('pick',{kind:'srt'})
  if(!lines)return
- cues=lines;el('mode').value='srt';idx=-1;player.currentTime=cues[0][0]
+ applyLines(lines,false)
+}
+el('analyze').onclick=async()=>{
+ if(!source)return say('Chọn video trước.')
+ if(cues.length&&!confirm('Thay lời thoại đang chỉnh sửa bằng bản dịch mới?'))return
+ const current=source
+ analyzing=true;el('analyze').disabled=el('srt').disabled=el('start').disabled=true
+ el('progress').textContent='Đang chuẩn bị…'
+ try{
+  await call('analyze',{source:current.id})
+  while(source===current){
+   const job=await call('analysis',{source:current.id})
+   if(source!==current)return
+   if(job.error)throw Error(job.error)
+   if(!job.busy){
+    if(job.title&&!el('text').value)el('text').value=job.title
+    applyLines(job.cues,true)
+    return
+   }
+   el('progress').textContent=job.message
+   await new Promise(resolve=>setTimeout(resolve,1200))
+  }
+ }catch(e){if(source===current)el('progress').textContent=e.message}
+ finally{analyzing=false;el('analyze').disabled=el('srt').disabled=false;el('start').disabled=el('music').disabled}
+}
+function applyLines(lines,auto){
+ if(!lines?.length)throw Error('Không tìm thấy lời thoại.')
+ player.pause()
+ generated=auto;cues=lines;el('mode').value='srt';el('subs').checked=true;idx=-1;player.currentTime=cues[0][0]
+ el('progress').textContent=lines.length+' câu · Chọn câu trên dòng thời gian để sửa.'
+ let list=clear('lines')
+ cues.forEach(([a,b,t])=>act(list,clock(a)+' – '+clock(b)+'   '+t,()=>{
+  player.pause();el('mode').value='srt';player.currentTime=a;update();el('line').focus()
+ }))
  let p=clear('wave')
  for(let [a,b] of cues.slice(0,5000)){
   let i=node(p,'i','');i.style.left=a/source.seconds*100+'%';i.style.width=(b-a)/source.seconds*100+'%'
@@ -76,13 +155,30 @@ function frame(){
  el('seek').value=t
  el('needle').style.left=(source?t/source.seconds*100:0)+'%'
  const next=el('mode').value==='srt'?cues.findIndex(c=>c[0]<=t&&c[1]>t):-1
- if(next!==idx){idx=next;el('line').value=idx>=0?cues[idx][2]:''}
+ if(next!==idx){
+  const list=el('lines')
+  list.children[idx]?.classList.remove('active')
+  idx=next;el('line').value=idx>=0?cues[idx][2]:''
+  const row=list.children[idx]
+  if(row){
+   row.classList.add('active')
+   if(!player.paused)list.scrollTop+=row.getBoundingClientRect().top-list.getBoundingClientRect().top-45
+  }
+ }
  el('line').disabled=idx<0
- el('line').placeholder=el('mode').value==='srt'?'Di chuyển đến câu cần sửa':'Nhập SRT để sửa lời thoại. Bản dịch tự động có sau khi xuất.'
- el('sub').textContent=idx>=0?cues[idx][2]:''
+ el('line').placeholder=cues.length?'Chọn câu bên dưới để sửa.':'Bấm Tạo lời thoại Việt hoặc nhập SRT để chỉnh từng câu.'
+ const sample=source&&player.paused&&idx<0&&el('subs').checked&&el('mode').value!=='raw'
+ el('sub').textContent=idx>=0?cues[idx][2]:sample?'Đây là phụ đề mẫu':''
+ el('hint').textContent=!el('subs').checked?'Đã tắt phụ đề':sample?'Chữ mẫu chỉ để căn vị trí':el('mode').value==='raw'?'Chưa tạo lời thoại':''
 }
 el('line').onfocus=()=>player.pause()
-el('line').oninput=()=>{if(idx>=0)cues[idx][2]=el('line').value;frame()}
+el('line').oninput=()=>{if(idx>=0){
+ const c=cues[idx];c[2]=el('line').value
+ el('lines').children[idx].textContent=clock(c[0])+' – '+clock(c[1])+'   '+c[2]
+}frame()}
+player.addEventListener('pause',frame)
+player.addEventListener('play',frame)
+player.addEventListener('seeked',frame)
 player.ontimeupdate=frame
 player.onplay=()=>el('play').textContent='Ⅱ'
 player.onpause=()=>el('play').textContent='▶'
@@ -96,7 +192,7 @@ for(let step of [-1,1])el(step===1?'next':'prev').onclick=()=>{
  if(source)player.currentTime=Math.max(0,line?line[0]:t+step*5)
 }
 function settings(){
- return {source:source?.id,name:source?.name,quality,parts,mode:el('mode').value,cues:el('mode').value==='srt'?cues:[],music:song?.id,
+ return {generated,source:source?.id,name:source?.name,quality,parts,mode:el('mode').value,cues:el('mode').value==='srt'?cues:[],music:song?.id,
  voice:el('voice').value,title:el('text').value,show:el('show').checked,subs:el('subs').checked,
  clean:el('clean').checked,strip:el('strip').checked,loop:el('loop').checked,
  ...Object.fromEntries(['size','pos','volume','gain'].map(id=>[id,+el(id).value]))}
@@ -105,10 +201,11 @@ function update(){
  const o=settings(),duration=source?.seconds||0
  el('title').textContent=o.show?o.title:''
  el('text').disabled=!o.show
- el('subs').disabled=o.mode==='raw'
- el('voice').disabled=o.mode==='raw'
+ el('subs').disabled=false
+ el('listen').hidden=!state?.samples?.[o.voice]||o.mode==='raw'
+ el('listen').dataset.sample=o.voice
  el('sub').hidden=!o.subs||o.mode==='raw'
- el('sub').style.bottom=o.pos+'%';el('sub').style.fontSize=o.size+'px'
+ el('sub').style.bottom=o.pos+'%';scaleSub()
  for(let id of ['size','pos','volume','gain'])el(id+'val').textContent=o[id]+(id==='size'?' px':'%')
  player.volume=o.gain/100;music.volume=o.volume/100;music.loop=o.loop
  el('previewres').textContent='9:16 · '+quality+'p'
@@ -130,24 +227,64 @@ function update(){
  el('start').textContent=source?'Xuất '+parts+' video':'Chọn video để xuất'
  if(tab==='voices'){
   let list=clear('choices')
-  voiceNames.forEach((name,i)=>{let row=node(list,'div','','item');node(row,'b',name);act(row,name===o.voice?'✓ Đang chọn':'Chọn',()=>{
+  voiceNames.forEach((name,i)=>{let row=node(list,'div','','item');node(row,'b',name)
+   if(state.samples?.[name])act(row,'▶ Nghe thử',()=>listen(name)).dataset.sample=name
+   act(row,name===o.voice?'✓ Đang chọn':'Chọn',()=>{
    el('voice').value=name
-   if(o.mode==='raw'&&name!=='Giữ tiếng nhân vật')el('mode').value='translate'
+   if(o.mode==='raw'&&name!=='Giữ tiếng nhân vật'){el('mode').value='translate';el('subs').checked=true}
    update()
   },'pick push').setAttribute('aria-pressed',name===o.voice)})
  }
+ demoLabels()
  frame()
 }
 for(const k of ['text','show','subs','size','pos','volume','gain','mode','loop','voice'])el(k).oninput=update
+function scaleSub(){
+ const h=player.parentElement.clientHeight
+ el('sub').style.fontSize=Math.round(+el('size').value*.77)*h/288*.88+'px'
+}
+new ResizeObserver(scaleSub).observe(player.parentElement)
+el('mode').oninput=()=>{
+ const mode=el('mode').value
+ el('subs').checked=mode!=='raw'
+ if(mode==='raw')el('voice').value='Giữ tiếng nhân vật'
+ update()
+}
+el('subs').oninput=()=>{
+ if(el('subs').checked&&el('mode').value==='raw')el('mode').value=cues.length?'srt':'translate'
+ update()
+}
+el('voice').oninput=()=>{
+ stopDemo()
+ if(el('mode').value==='raw'&&el('voice').value!=='Giữ tiếng nhân vật'){
+  el('mode').value='translate'
+  el('subs').checked=true
+  say('Đã bật Dịch Trung → Việt để lồng tiếng.')
+ }
+ update()
+}
 all('[data-q]').forEach(b=>b.onclick=()=>{quality=+b.dataset.q;update()})
 all('[data-p]').forEach(b=>b.onclick=()=>{parts=+b.dataset.p;update()})
-el('music').onclick=async()=>{let a=await call('pick',{kind:'music'});if(!a)return;song=a;music.src='/asset/'+a.id;music.hidden=el('remove').hidden=false;el('music').textContent=a.name;update()}
+el('music').onclick=()=>el('musicfile').click()
+el('musicfile').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return
+ e.target.value=''
+ if(!file.size||file.size>512*1024*1024)return say('Chọn tệp nhạc không rỗng, tối đa 512 MB.')
+ const b=el('music')
+ b.disabled=el('start').disabled=true;b.textContent='Đang đọc nhạc…'
+ try{
+  const a=await call('music',file)
+  song={...a,name:file.name};music.src='/asset/'+a.id;music.hidden=el('remove').hidden=false
+  update()
+ }finally{b.disabled=false;el('start').disabled=analyzing;b.textContent=song?.name||'Chọn nhạc từ máy'}
+}
+music.onerror=()=>{if(song&&music.hasAttribute('src'))say('Không phát được nhạc. Hãy kiểm tra kết nối VietClip hoặc chọn tệp khác.')}
 el('remove').onclick=()=>{music.pause();music.removeAttribute('src');music.load();music.hidden=el('remove').hidden=true;song=null;el('music').textContent='Chọn nhạc từ máy';update()}
 el('out').onclick=()=>go('output')
 el('start').onclick=async()=>{
  if(!source)return el('pick').click()
  el('start').disabled=true
- try{await call('create',{...settings(),now:true});go('queue')}finally{el('start').disabled=false}
+ try{await call('create',{...settings(),now:true});go('queue')}finally{el('start').disabled=analyzing||el('music').disabled}
 }
 el('add').onclick=async()=>{
  let data=settings()
@@ -307,6 +444,7 @@ async function poll(){
    voiceNames=state.voices
    let v=clear('voice');for(let name of voiceNames)v.add(new Option(name,name))
    v.value='Giữ tiếng nhân vật'
+   update()
   }
   el('outputfolder').textContent='Lưu tại '+state.folder
   el('foot').textContent=state.running?state.progress+'% · '+state.message:'VietClip 3.0 · Xử lý trên máy'
