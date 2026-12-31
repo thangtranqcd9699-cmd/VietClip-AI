@@ -42,10 +42,34 @@ def test(root):
                     page.click('#vpick')
                     wait_until('player.readyState>1')
                     ui.select=pick
-                    page.click('#vout')
+                    page.click('[data-go=output]')
                     pick_music()
                     print('Long video + music',page.evaluate('player.duration'),flush=True)
                     page.click('[data-go=edit]')
+                # Everything the old window offers is reachable from Studio
+                for tab,ids in dict(edit='hide deep clean notes nolines',style='dub listen size text',output='quality strip',system='perf usage legacy',voices='myvoice mine',schedule='ytsettings gap').items():
+                    page.evaluate('go',tab)
+                    for name in ids.split():assert page.locator('#v'+name).count()==1 and page.locator('#v'+name).is_visible(),name
+                # Four menu entries, three steps, and the menu returns to the step in use
+                assert page.locator('nav button').count()==4 and page.locator('[data-group=make] [data-go]').count()==3
+                page.evaluate("go('edit')")
+                page.click('#vnextstep');assert page.locator('#vstep2').is_visible() and not page.locator('#vstep1').is_visible()
+                page.click('#vnextstep');assert page.locator('#voutput').is_visible() and not page.locator('#vnextstep').is_visible()
+                page.click('[data-nav=queue]');assert page.locator('#vqueue').is_visible()
+                page.click('[data-nav=make]');assert page.locator('#voutput').is_visible()
+                page.click('[data-nav=settings]');page.click('[data-go=system]')
+                chosen=[]
+                with patch.dict(root.performance,choose=chosen.append):
+                    page.select_option('#vperf','Pro');page.wait_for_timeout(400)
+                assert chosen==['Pro']
+                page.evaluate("go('style')")
+                base=dict(quality=1080,parts=1,mode='translate',loop=True,subs=True,pos=15,size=13,voice='Giữ tiếng nhân vật',title='',show=True,gain=100,clean=False,volume=15,strip=False)
+                assert ui.options(base)[1][1:3]==[True,1] and ui.options(base)[1][6] is False
+                off=ui.options(dict(base,hide=False,deep=False,dub=150))[1]
+                assert off[1:3]==[False,1.5] and off[6] is True
+                with patch.object(desktop3.personal,'PROFILE',d/'none.npz'):
+                    try:ui.options(dict(base,voice=desktop3.personal.LABEL));raise AssertionError('voice')
+                    except ValueError:pass
                 page.click('#vbrowsevoices')
                 for name in app.omni_engine.VOICES:
                     button=page.locator(f'#vchoices [data-sample="{name}"]')
@@ -54,7 +78,7 @@ def test(root):
                     assert page.evaluate('playingName')==name
                     button.click()
                     assert page.evaluate("demo.paused && !playingName")
-                page.click('[data-go=edit]')
+                page.click('#vvoices [data-open=style]')
                 page.select_option('#vvoice',list(app.omni_engine.VOICES)[0])
                 page.click('#vlisten')
                 wait_until("!demo.paused && demo.currentTime>0.05")
@@ -62,26 +86,48 @@ def test(root):
                 page.select_option('#vvoice','Giữ tiếng nhân vật')
                 print('OmniVoice previews OK',flush=True)
                 if '--preview' in sys.argv: page.screenshot(path='gui3-check.png')
+                page.click('[data-go=edit]')
                 page.click('#vpick')
                 wait_until("player.readyState>1 && player.duration<7")
                 print('video',page.locator('#vtime').inner_text(),flush=True)
                 page.select_option('#vmode','translate')
                 assert page.locator('#vsub').is_visible() and 'mẫu' in page.inner_text('#vsub')
-                with patch('contextual.checked',return_value=('Test',[(0,2,'Một'),(3,5,'Hai')],[],None)):
+                with patch('contextual.checked',return_value=('Test',[(0,2,'Một'),(3,5,'Hai')],[(0,2,'一','','Một',''),(3,5,'二','','Hai','')],None)):
                     page.click('#vanalyze')
-                    wait_until("document.querySelectorAll('#vlines button').length===2")
-                page.locator('#vlines button').last.click()
-                page.fill('#vline','Câu đã chỉnh')
+                    wait_until("document.querySelectorAll('#vlines textarea').length===2")
+                assert page.locator('#vlines small').all_inner_texts()==['一','二']
+                assert page.inner_text('#vanalyze')=='Dịch lại theo ghi chú'
+                assert page.evaluate("settings().notes")==''
+                page.fill('#vnotes','陈诺 = Trần Nặc. Hai bạn xưng tớ, gọi cậu.')
+                assert 'Trần Nặc' in page.evaluate("settings().notes")
+                page.locator('#vlines textarea').last.fill('từ '*40)
+                assert '1 câu quá dài' in page.inner_text('#vprogress') and page.locator('#vlines .warn:visible').count()==1
+                # Translating again reuses the recognised lines and sends the notes
+                real,got=app.process,{}
+                def fake(*a,settings=None,**k):
+                    got.update(settings);settings['scene'].update(people={'陈诺':'Trần Nặc'},zh=[])
+                    return 'Test',[(0,2,'Một'),(3,5,'Hai')],None
+                page.once('dialog',lambda x:x.accept())
+                app.process=fake
+                try:
+                    page.click('#vanalyze')
+                    wait_until("!analyzing && cues[1][2]==='Hai'")
+                finally:app.process=real
+                assert 'xưng tớ' in got['notes'] and got['scene'] is ui.scene
+                page.locator('#vlines textarea').first.focus();page.keyboard.press('Enter')
+                assert page.evaluate("document.activeElement===el('lines').children[1].querySelector('textarea')")
+                page.locator('#vlines textarea').last.fill('Câu đã\nchỉnh')
                 assert page.inner_text('#vsub')=='Câu đã chỉnh'
                 page.click('#vsrt')
                 wait_until("cues.length===1 && cues[0][2]==='Chào bạn'")
-                page.fill('#vline','Chào VietClip')
+                page.fill('#vlines textarea','Chào VietClip')
+                page.click('[data-go=style]')
                 page.fill('#vtext','VietClip 3')
-                page.click('[data-go=cover]')
+                page.evaluate("go('cover')")
                 page.click('#vgenerate')
                 page.click('#vsnap')
                 wait_until("document.querySelector('#vframeinfo').textContent.length>0")
-                page.click('#vout')
+                page.click('[data-go=output]')
                 pick_music()
                 page.click('[data-q="720"]')
                 page.click('[data-p="3"]')
@@ -96,10 +142,24 @@ def test(root):
                 assert page.locator('#vbook').is_disabled()
                 for width in [1250,840,550]:
                     page.set_viewport_size(dict(width=width,height=850))
-                    for tab in ['edit','voices','queue','cover','accounts','schedule','ai','history','output']:
-                        page.locator('[data-go='+tab+']').click()
-                        assert page.locator('#v'+tab).is_visible()
+                    for tab in ['edit','style','voices','queue','cover','accounts','schedule','ai','history','system','output']:
+                        page.evaluate('go',tab)
+                        assert page.locator('#v'+('edit' if tab=='style' else tab)).is_visible()
                         assert not page.locator('#vcstudio').evaluate('x=>x.scrollWidth>x.clientWidth'),(width,tab)
+                # Library: rename, keep split parts and scheduled files safe, remove from the list only
+                page.set_viewport_size(dict(width=1250,height=900))
+                def ask(cmd,**args):return page.evaluate("async([c,a])=>{try{await call(c,a);return ''}catch(e){return e.message}}",[cmd,args])
+                uid=page.evaluate('state.jobs[0].uid')
+                assert 'chia phần' in ask('rename',uid=uid,name='Khac')
+                page.evaluate("u=>call('create',{...settings(),source:u,mode:'raw',now:false})",page.evaluate('source.id'))
+                page.evaluate('poll()');page.wait_for_timeout(500)
+                waiting=page.evaluate('state.jobs[0].uid')
+                assert waiting!=uid and not ask('rename',uid=waiting,name='Tên mới')
+                page.click('[data-nav=queue]');wait_until("el('jobs').innerText.includes('Tên mới')")
+                page.once('dialog',lambda x:x.accept())
+                page.locator('#vjobs .item').first.get_by_text('Bỏ khỏi danh sách').click()
+                wait_until("!el('jobs').innerText.includes('Tên mới')")
+                assert len(list((d/'out').rglob('*.mp4')))>=3
                 assert not errors,errors
                 browser.close()
                 print('GUI + 3 outputs + schedule selection OK')

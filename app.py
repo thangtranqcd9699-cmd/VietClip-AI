@@ -5,7 +5,7 @@ from tkinter import ttk, filedialog, messagebox
 ROOT=Path(__file__).resolve().parent
 sys.path[:0]=[str(ROOT/'deps'),str(ROOT/'runtime')]
 import bili_source
-import imageio_ffmpeg,personal,speaker,omni_engine,douyin_profile
+import names,imageio_ffmpeg,personal,speaker,omni_engine,douyin_profile
 from mixing import MUSIC,mix,hide_subs
 FF=imageio_ffmpeg.get_ffmpeg_exe()
 OUT=ROOT/'Thanh pham'
@@ -106,13 +106,16 @@ def export(src,d,out,rows,voice,gain,log,clean=True,boxes=None,dub=1,music=None,
     mask=','.join(filter(None,[mask,hide_subs(meta['size'],boxes)]))
     if voice and dub:
         omni=voice in omni_engine.VOICES.values()
-        if omni:omni_engine.render(rows,d,voice,log)
+        # The voice may run into the pause after a line. Subtitles keep their own timing.
+        spoken=[(a,min(a+names.window(rows,i,duration),max(b,a+names.need(t))),t) for i,(a,b,t) in enumerate(rows)]
+        if omni:omni_engine.render(spoken,d,voice,log)
         profile=personal.load() if voice=="personal" else None
         from editorial import casting
         cast=casting(d,rows,out,log) if voice=='auto_cast' else None
         import edge_tts
+        rushed=[]
         with (d/'voice.raw').open('wb') as f:
-            for i,(a,b,t) in enumerate(rows):
+            for i,(a,b,t) in enumerate(spoken):
                 if cast:voice=cast[i]
                 log(f'Lồng tiếng {i+1}/{len(rows)}')
                 for attempt in range(3):
@@ -139,13 +142,21 @@ def export(src,d,out,rows,voice,gain,log,clean=True,boxes=None,dub=1,music=None,
                         if voice=='personal' or voice in speaker.PROFILES:raise
                         if attempt==2: raise RuntimeError('Lỗi giọng đọc. Thử Google • dự phòng hoặc Chỉ phụ đề.')
                         time.sleep(2)
-                def pcm(speed):
-                    return ff(d,'-i',f'omni{i}.wav' if omni else 'line.wav' if voice in ('piper','personal') or voice in speaker.PROFILES else 'line.mp3','-af',f'atempo={speed}','-ac','1','-ar','24000','-f','s16le','-')
+                trim='silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.03'
+                def pcm(speed,cut=f'{trim},areverse,{trim},areverse,'):
+                    return ff(d,'-i',f'omni{i}.wav' if omni else 'line.wav' if voice in ('piper','personal') or voice in speaker.PROFILES else 'line.mp3','-af',f'{cut}atempo={speed}','-ac','1','-ar','24000','-f','s16le','-')
                 data=pcm(1)
+                if not data:data=pcm(1,'')
                 limit=2*round((b-a)*24000)
-                if len(data)>limit: data=pcm(len(data)/limit*1.03)
+                if len(data)>limit:
+                    speed=len(data)/limit*1.03
+                    if speed>1.35:rushed.append(f'{stamp(a)[:8]}  nhanh {speed:.1f} lần  {t}')
+                    data=pcm(speed) or data
                 f.seek(2*round(a*24000))
                 f.write(data[:limit])
+    if voice and dub and rushed:
+        log(f'Lồng tiếng xong • {len(rushed)} câu phải đọc nhanh, xem Cau doc nhanh.txt')
+        (out/'Cau doc nhanh.txt').write_text('Nên rút gọn các câu này để giọng đọc tự nhiên hơn.\n\n'+'\n'.join(rushed),encoding='utf-8-sig')
     cleaned=None
     if strip_music and music and level and gain and meta.get('audio_codec'):
         from separation import separate
@@ -174,7 +185,7 @@ def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_mus
         else:src=source(s,d)
         from captions import scan,pacing
         from accelerate_video import transcribe
-        from contextual import checked,reconcile,translate_scene,save_report
+        from contextual import checked,reconcile,translate_scene,save_report,release
         meta=next(imageio_ffmpeg.read_frames(str(src)))
         duration=meta['duration']
         review=checked(d,duration)
@@ -188,21 +199,33 @@ def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_mus
             headline,rows,audit,boxes=review
             if not hide:boxes=None
         else:
-            boxes=[] if hide else None
-            visual=scan(src,FF,duration,meta['size'][0]>meta['size'][1],log,boxes)
-            spoken=transcribe(src,d,ff,log) if meta.get('audio_codec') else []
-            lines=reconcile(visual,spoken,duration)
+            # Studio passes a scene so a second translation can skip OCR and speech recognition.
+            scene=settings.get('scene')
+            if scene and scene.get('lines'):lines,boxes=scene['lines'],scene['boxes']
+            else:
+                boxes=[] if hide else None
+                visual=scan(src,FF,duration,meta['size'][0]>meta['size'][1],log,boxes)
+                spoken=transcribe(src,d,ff,log) if meta.get('audio_codec') else []
+                lines=reconcile(visual,spoken,duration)
+                if scene is not None:scene.update(lines=lines,boxes=boxes)
+            notes=settings.get('notes') or ''
+            people={}
             caption=d/'caption.txt'
             title=caption.read_text(encoding='utf8') if caption.exists() else ''
-            headline,rows,audit=translate_scene(lines,title,log,fast)
+            headline,rows,audit=translate_scene(lines,title,log,fast,notes,people,duration)
             rows=pacing(rows,duration)
             audit=[(a,b,zh,alt,t,m) for (a,b,t),(_,_,zh,alt,_,m) in zip(rows,audit)]
             from editorial import polish
-            headline,rows,audit=polish(rows,audit,headline,log,fast)
+            headline,rows,audit=polish(rows,audit,headline,log,fast,notes)
+            release()
+            if scene is not None:scene['people']=people
         if not headline and rows:headline=textwrap.shorten(' '.join(t for a,b,t in rows),width=52,placeholder='…')
         if headline:(d/'headline.txt').write_text(headline.strip('~～ '),encoding='utf8')
         if not rows and not settings.get('raw'): raise ValueError('Không có đoạn thoại hợp lệ. Chọn Giữ nguyên nội dung để xuất không dịch.')
-        if preview:return headline,rows,boxes
+        if preview:
+            # Studio shows the original line next to its translation.
+            if settings.get('scene') is not None:settings['scene']['zh']=[x[2] for x in audit] if len(audit)==len(rows) else []
+            return headline,rows,boxes
         from export_queue import allocate
         out=allocate(destination,filename or headline or time.strftime('%Y%m%d-%H%M%S'))
         save_report(out,audit)

@@ -10,13 +10,28 @@ SESSION=Path(tempfile.gettempdir())/'VietClip-AI-session.json'
 
 CLIENT_KEY=secrets.token_hex(32)
 
-def request(action,*,client_name='API Python',**args):
+def saved_key(name):
+    """One key per client name, encrypted for this Windows account, so an approval can be remembered."""
+    try:
+        import win32crypt
+        folder=Path(os.environ['LOCALAPPDATA'])/'VietClip'/'ai-keys'
+        file=folder/(hashlib.sha256(name.encode()).hexdigest()[:24]+'.key')
+        if file.exists():return win32crypt.CryptUnprotectData(file.read_bytes(),None,None,None,1)[1].decode()
+        folder.mkdir(parents=True,exist_ok=True)
+        key=secrets.token_hex(32)
+        tmp=file.with_suffix('.'+secrets.token_hex(4))
+        tmp.write_bytes(win32crypt.CryptProtectData(key.encode(),'VietClip AI',None,None,None,1))
+        tmp.replace(file)
+        return key
+    except Exception:return CLIENT_KEY
+
+def request(action,*,client_name='API Python',key=None,**args):
     try:
         session=json.loads(SESSION.read_text('utf8'))
         client=HTTPConnection('127.0.0.1',session['port'],timeout=55)
         try:
             client.request('POST','/v1/'+action,json.dumps(args).encode(),{
-                'X-VietClip-Key':CLIENT_KEY,'X-VietClip-Client':client_name.encode('ascii','replace').decode()[:40],
+                'X-VietClip-Key':key or CLIENT_KEY,'X-VietClip-Client':client_name.encode('ascii','replace').decode()[:40],
                 'Content-Type':'application/json','Authorization':'Bearer '+session['token']})
             result=json.loads(client.getresponse().read())
         finally:client.close()
@@ -97,6 +112,7 @@ class LocalAPI:
             server.server_close()
             raise
         self.server=server
+        self.access.restore()
         threading.Thread(target=server.serve_forever,args=(.1,),daemon=True).start()
         poll()
 

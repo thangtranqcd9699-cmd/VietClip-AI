@@ -54,7 +54,7 @@ def test(root):
                         if 'id' in json.loads(msg):
                             reply=json.loads(proc.stdout.readline())
                             replies[reply['id']]=reply['result']
-                    assert len(replies[2]['tools'])==6 and not replies[3]['isError'],replies[3]
+                    assert len(replies[2]['tools'])==11 and not replies[3]['isError'],replies[3]
                 finally:
                     proc.stdin.close()
                     proc.wait(timeout=5)

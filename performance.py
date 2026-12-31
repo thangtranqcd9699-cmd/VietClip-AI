@@ -46,6 +46,7 @@ def panel(r):
     active=label(531,'Sẵn sàng',10,True)
     label(578,'Đổi chế độ áp dụng cho\nvideo tiếp theo. GPU được\nưu tiên khi hỗ trợ.',9)
     last_cpu=[psutil.cpu_percent()]
+    shown=['Đang đo…']
     def budget():
         ram=psutil.virtual_memory()
         cpu=last_cpu[0]
@@ -57,6 +58,12 @@ def panel(r):
         update()
         try: setting.write_text(mode.get())
         except OSError: info.config(text='Chỉ lưu trong phiên này')
+    def choose(name):
+        if name not in (*modes,'Auto'):raise ValueError('Sai chế độ xử lý.')
+        mode.set(name)
+        save()
+    # Studio shows the same numbers and the same choice.
+    r.performance=dict(state=lambda:dict(mode=mode.get(),modes=['Auto',*modes],threads=budget(),usage=shown[0]),choose=choose)
     for i,name in enumerate([*modes,'Auto']):
         tk.Radiobutton(box,text=name,variable=mode,value=name,indicatoron=False,command=save,relief='flat',bg='#eef3fc',selectcolor='#a5ccff',fg='#15335e',font=('Segoe UI',10,'bold')).place(x=16+i%3*76,y=400+i//3*43,width=72,height=36)
     proc=psutil.Process()
@@ -91,6 +98,7 @@ def panel(r):
                     bar['value']=v
                     w.config(text=name+'    '+(s or f'{v:.0f}%'))
                 usage.config(text=msg)
+                shown[0]=' · '.join(name+' '+(s or f'{v:.0f}%') for (name,_,_),(v,s) in zip(rows,data))
             update()
             r.after(2000,refresh)
         render()

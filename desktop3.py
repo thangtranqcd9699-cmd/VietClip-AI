@@ -4,7 +4,7 @@ import os,json,secrets,sys,time,threading,subprocess,re,webbrowser,hmac,shutil,m
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from tkinter import filedialog,messagebox
 from urllib.parse import urlsplit
-import app,channels3,output3,export_queue
+import app,channels3,output3,export_queue,planner,personal
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'VietClip'
 def filespec(t):
@@ -26,10 +26,17 @@ class Desktop:
             if path.is_file():
                 self.samples[name]=self.register(path,'music')['id']
         self.token=secrets.token_urlsafe(32)
+        self.stock=self.register(app.MUSIC,'music') if app.MUSIC.is_file() else None
+        self.mine=None
         self.download=None
         self.analysis={}
+        self.scene={}
         self.work=threading.Lock()
         self.edit=r.editor3
+        self.auto=folder/'ai-auto.txt'
+        self.local=r.vietclip_api.dispatch
+        self.planner=planner.Planner(folder/'planned.json',self.local,export_queue.check_add)
+        r.vietclip_api.dispatch=self.remote
 
     def register(self,path,kind,origin=None):
         path=Path(path)
@@ -64,18 +71,43 @@ class Desktop:
             if kind!='music':raise ValueError('Chọn lại nhạc nền.')
         mode=d['mode']
         cues=d.get('cues',[]) if mode=='srt' else []
-        if mode=='srt' and not cues:raise ValueError('Hãy chọn tệp phụ đề SRT.')
+        if mode=='srt' and not cues:raise ValueError('Chưa có lời thoại. Bấm Tạo lời thoại Việt hoặc Nhập SRT.')
         if mode not in ('raw','srt','translate'):raise ValueError('Sai chế độ')
         for a,b,t in cues:
             if not 0<=a<b<86400 or not isinstance(t,str):raise ValueError('Sai mốc SRT')
-        settings=dict(quality=q,parts=parts,raw=mode=='raw',cues=cues,studio=True,
+        settings=dict(quality=q,parts=parts,raw=mode=='raw',cues=cues,studio=True,notes=str(d.get('notes') or '')[:1500],
             loop=bool(d['loop']),subs=bool(d['subs']),pos=max(5,min(40,int(d['pos']))),
             size=max(7,min(20,round(int(d['size'])*.77))))
         voice=d['voice'] if mode!='raw' else 'Giữ tiếng nhân vật'
         if voice not in app.voices:raise ValueError('Chọn giọng đọc.')
+        if voice==personal.LABEL and not personal.PROFILE.exists():raise ValueError('Chưa có giọng của bạn. Mở Kho giọng đọc rồi bấm Tạo giọng của tôi.')
         title=(d['title'].strip()[:140] or None) if d['show'] else ''
-        return [[voice,max(0,min(1,int(d['gain'])/100))],[bool(d['clean']),mode=='translate',1,str(song) if song else None,
-            max(0,min(1,int(d['volume'])/100)),bool(d['strip']),False,title,settings]]
+        return [[voice,max(0,min(1,int(d['gain'])/100))],[bool(d['clean']),mode=='translate' and bool(d.get('hide',True)),max(0,min(1.5,int(d.get('dub',100))/100)),str(song) if song else None,
+            max(0,min(1,int(d['volume'])/100)),bool(d['strip']),not d.get('deep',True),title,settings]]
+
+    def remote(self,action,args):
+        """Commands from approved AI clients. Scheduling lives here, the rest in the export queue."""
+        if action=='schedule':return self.planner.add(args)
+        if action=='cancel':return self.planner.cancel(args.get('id'))
+        if action=='schedules':
+            data=self.channels.summary()
+            return dict(exports=self.planner.summary(),
+                posts=[dict(id=j['uid'],title=j['title'],channel=j['dest'],at=planner.show(j['at']),state=j['state']) for j in data['schedule']],
+                channels=[dict(target=a['platform']+':'+a['id'],name=('YouTube' if a['platform']=='yt' else 'Facebook Reels')+' · '+a['name']) for a in data['accounts']])
+        if action=='post':
+            targets,title,desc=args.get('targets'),args.get('title'),args.get('description') or ''
+            if not isinstance(targets,list) or not all(isinstance(t,str) and ':' in t for t in targets):raise ValueError('Chọn kênh từ danh sách lịch.')
+            if not isinstance(title,str) or not isinstance(desc,str):raise ValueError('Cần tiêu đề và mô tả dạng chữ.')
+            privacy=args.get('privacy') or 'private'
+            if privacy!='public' and any(t.startswith('fb:') for t in targets):
+                raise ValueError('Facebook luôn đăng công khai. Hỏi người dùng rồi chọn privacy là public.')
+            count=self.channels.book(self.edit('files',args.get('id')),dict(targets=targets,title=title,desc=desc,
+                at=planner.moment(args.get('at')),gap=args.get('gap') or 60,privacy=privacy,kids=args.get('kids') is True,synthetic=True))
+            return dict(posts=count)
+        if action=='unpost':
+            self.channels.cancel(args.get('id'))
+            return dict(cancelled=args.get('id'))
+        return self.local(action,args)
 
     def links(self,raw):
         from urllib.parse import urlparse
@@ -92,7 +124,9 @@ class Desktop:
         if cmd=='state':
             state=self.edit('state')
             state.update(voices=list(app.voices),samples=self.samples,channels=self.channels.summary(),api=bool(api.server),
-                clients=[dict(id=i['name'],state=i['state']) for i in api.access.clients.values()],
+                auto=self.auto.exists(),tasks=self.planner.summary(),
+                mine=personal.PROFILE.exists(),stock=self.stock,performance=self.r.performance['state'](),
+                clients=[dict(id=i['name'],state=i['state'],saved=bool(i.get('saved')),publish=bool(i.get('publish'))) for i in api.access.clients.values()],
                 download=self.download)
             if d.get('history'):
                 state['history']=api.access.connect().execute('SELECT stamp,client,action,result FROM events ORDER BY id DESC LIMIT 1000').fetchall()
@@ -102,13 +136,16 @@ class Desktop:
             src,kind,origin=self.assets[key]
             if kind!='video':raise ValueError('Chọn video trước.')
             if self.analysis.get('busy'):raise ValueError('Đang tạo lời thoại.')
+            if self.scene.get('source')!=key:self.scene=dict(source=key)
+            scene=self.scene
+            notes=str(d.get('notes') or '')[:1500]
             job=self.analysis=dict(source=key,busy=True,message='Đọc video…')
             def analyze():
                 try:
                     def progress(msg):job['message']=str(msg)[:180]
-                    title,rows,boxes=app.process(str(src),'Giữ tiếng nhân vật',1,progress,
-                        settings={'cached':str(src)} if origin else {},preview=True)
-                    job.update(title=title,cues=rows,boxes=boxes)
+                    title,rows,boxes=app.process(str(src),'Giữ tiếng nhân vật',1,progress,fast=not d.get('deep',True),
+                        settings=dict(scene=scene,notes=notes,**({'cached':str(src)} if origin else {})),preview=True)
+                    job.update(title=title,cues=rows,boxes=boxes,people=scene.get('people') or {},zh=scene.get('zh') or [])
                 except Exception as e:job['error']=str(e)[:240] or 'Không thể tạo lời thoại.'
                 finally:job['busy']=False
             threading.Thread(target=analyze,daemon=True).start()
@@ -145,7 +182,7 @@ class Desktop:
                 if kind!='video':raise ValueError('Chọn video trước.')
                 cfg=self.options(d)
                 settings=cfg[1][-1]
-                if d.get('generated') and d['source']==self.analysis.get('source') and settings.get('cues'):
+                if d.get('generated') and d['source']==self.analysis.get('source') and settings.get('cues') and d.get('hide',True):
                     settings['preview_boxes']=self.analysis.get('boxes')
                 if origin:settings['cached']=str(src)
                 settings['name']=d['title'].strip()[:90] or d['name'][:90] or src.stem
@@ -161,7 +198,14 @@ class Desktop:
             w.attributes('-topmost',True)
             try:return self.edit('folder',w)
             finally:w.destroy()
-        if cmd in ('legacy','pause','cancel','show','start'):return self.edit(cmd,d.get('value'))
+        if cmd in ('legacy','pause','cancel','show','start','open'):return self.edit(cmd,d.get('value'))
+        if cmd in ('rename','remove'):return self.edit(cmd,d)
+        if cmd=='performance':return self.r.performance['choose'](d['mode'])
+        if cmd=='myvoice':
+            if self.edit('state')['running']:raise ValueError('Đang xuất video. Đợi xong rồi tạo giọng.')
+            if self.mine and self.mine.winfo_exists():self.mine.lift();return
+            self.mine=personal.dialog(self.r,app.ff,lambda saved:None)
+            return
         if cmd=='profile':
             self.edit('legacy')
             return self.edit('profile',d['url'])
@@ -181,6 +225,11 @@ class Desktop:
         if cmd=='ai':
             if d['on']!=bool(api.server):self.r.vietclip_panel.toggle()
             return
+        if cmd=='autoai':
+            if d['on']:self.auto.write_text('1')
+            else:self.auto.unlink(missing_ok=True)
+            return
+        if cmd=='untask':return self.planner.cancel(d['id'])
         if cmd=='revoke':
             for k,i in api.access.clients.items():
                 if i['name']==d['id']:api.access.revoke(k);return
@@ -286,9 +335,12 @@ class Desktop:
         threading.Thread(target=self.server.serve_forever,daemon=True).start()
         self.url=self.origin+'/#'+self.token
         def tick():
-            try:self.channels.tick()
+            try:
+                self.channels.tick()
+                self.planner.tick()
             finally:self.r.after(8000,tick)
         self.r.after(2000,tick)
+        if self.auto.exists() and not self.r.vietclip_api.server:self.r.vietclip_panel.toggle()
 
     def open(self):
         edge=Path(os.environ.get('ProgramFiles(x86)',''))/'Microsoft/Edge/Application/msedge.exe'

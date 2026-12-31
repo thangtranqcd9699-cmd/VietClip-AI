@@ -46,7 +46,11 @@ def dialog(root,ff,select):
     import winsound
     win=tk.Toplevel(root)
     win.title('Giọng của tôi • VietClip')
-    win.transient(root)
+    if root.winfo_viewable():win.transient(root)
+    else:
+        # Opened from Studio while the old window is hidden: a transient window would stay hidden too.
+        win.attributes('-topmost',True)
+        win.lift()
     win.grab_set()
     win.configure(bg='#f3f6fc')
     tmp=tempfile.TemporaryDirectory()
@@ -123,4 +127,5 @@ def dialog(root,ff,select):
             enabled=not state['busy'] and (i!=2 or PROFILE.exists()) and (i not in (3,4) or state['candidate'] is not None)
             b.config(state='normal' if enabled else 'disabled')
     refresh()
+    return win
 

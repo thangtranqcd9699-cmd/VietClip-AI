@@ -23,6 +23,29 @@ def douyin_links(raw):
                 links.append('https://'+re.sub(r'(?i)^https?[:/／：]*','',token))
     return list(dict.fromkeys(links))
 
+def check_add(args):
+    """Validate a request to add videos from an AI client. Returns the cleaned links."""
+    from app import voices
+    from urllib.parse import urlsplit
+    urls=args.get('urls')
+    if not isinstance(urls,list) or not 1<=len(urls)<=50:raise ValueError('Cần 1–50 link video.')
+    normalized=[]
+    for raw in urls:
+        if not isinstance(raw,str) or len(raw)>2048:raise ValueError('Link không hợp lệ.')
+        parsed=urlsplit(raw)
+        if parsed.scheme!='https' or parsed.netloc not in ('www.douyin.com','douyin.com','v.douyin.com','m.douyin.com','bilibili.com','www.bilibili.com','m.bilibili.com','b23.tv','www.bilibili.tv','bilibili.tv'):
+            raise ValueError('Chỉ nhận link HTTPS của Douyin hoặc Bilibili.')
+        links=douyin_links(raw)
+        if len(links)!=1 or not (bili_source.links(links[0]) or re.fullmatch(r'https://(?:www\.douyin\.com/video/\d{19}|v\.douyin\.com/[\w-]+/?)',links[0])):
+            raise ValueError('Hãy gửi từng link video riêng biệt.')
+        normalized.append(links[0])
+    voice,title,notes=args.get('voice'),args.get('title'),args.get('notes')
+    if voice is not None and voice not in voices:raise ValueError('Chọn giọng từ status.')
+    if title is not None and (not isinstance(title,str) or len(title)>120 or any(ord(c)<32 for c in title)):
+        raise ValueError('Tiêu đề tối đa 120 ký tự trên một dòng.')
+    if notes is not None and (not isinstance(notes,str) or len(notes)>1500):raise ValueError('Ghi chú tối đa 1.500 ký tự.')
+    return normalized
+
 def safe(name):
     name=re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', name.strip())
     name=re.sub(r'(?i)\.mp4$', '', name).strip(' .')[:90].rstrip(' .')
@@ -164,34 +187,37 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
             return
         name=simpledialog.askstring('Đổi tên file','Tên video',initialvalue=j['name'],parent=win)
         if not name or j['state'] in ('Đang xuất','Tạm dừng'): return
+        try:rename_job(j,name)
+        except (OSError,ValueError) as e:return messagebox.showerror('Đổi tên',str(e),parent=win)
+    def rename_job(j,name):
+        nonlocal last
         name=safe(name)
         if j['state']=='Đã xuất':
-            nonlocal last
             old=j['path']
+            if not old.is_file():raise ValueError('File đã được di chuyển hoặc xóa.')
+            if len(editor('files',j['uid']))>1:raise ValueError('Video đã chia phần cần giữ tên để lịch đăng nhận đủ các phần.')
+            if hasattr(r,'ui') and r.ui.channels.waiting(old):raise ValueError('Video đang có lịch đăng. Hủy lịch trước khi đổi tên.')
+            target=old.with_name(name+'.mp4')
+            if target!=old and target.exists(): raise FileExistsError('Tên đã tồn tại')
+            sub=old.with_suffix('.srt')
+            newsub=target.with_suffix('.srt')
+            if sub!=newsub and newsub.exists(): raise FileExistsError('Trùng tên phụ đề')
+            old.rename(target)
             try:
-                target=old.with_name(name+'.mp4')
-                if target!=old and target.exists(): raise FileExistsError('Tên đã tồn tại')
-                sub=old.with_suffix('.srt')
-                newsub=target.with_suffix('.srt')
-                if sub!=newsub and newsub.exists(): raise FileExistsError('Trùng tên phụ đề')
-                old.rename(target)
-                try:
-                    if sub.exists(): sub.rename(newsub)
-                except OSError:
-                    target.rename(old)
-                    raise
-                j['path']=target
-                if last==old:
-                    last=target
-                    save(history,last)
-            except OSError as e:
-                return messagebox.showerror('Đổi tên',str(e),parent=win)
+                if sub.exists(): sub.rename(newsub)
+            except OSError:
+                target.rename(old)
+                raise
+            j['path']=target
+            if last==old:
+                last=target
+                save(history,last)
         j['auto']=False
         j['name']=name
         draw(j)
     tree.bind('<Double-1>',edit)
-    def remove():
-        j=selected()
+    def remove(j=None):
+        j=j or selected()
         if j and j['state'] not in ('Đang xuất','Tạm dừng'):
             tree.delete(j['id'])
             del jobs[j['id']]
@@ -414,7 +440,7 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
         if j and j['state'] in ('Lỗi','Đã hủy'):
             # Studio jobs carry their own settings. Others pick up the current window options.
             last=(j.get('config') or [None,[None]])[1][-1]
-            if not (isinstance(last,dict) and last.get('studio')):j.pop('config',None)
+            if not (isinstance(last,dict) and (last.get('studio') or last.get('notes'))):j.pop('config',None)
             j['state']='Chờ'
             draw(j)
     side=tk.Frame(frame,bg='#e6edf8',width=165)
@@ -482,7 +508,6 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
     def dispatch(action,args):
         nonlocal batch
         from app import voices
-        from urllib.parse import urlsplit
         if action=='status':
             offset=args.get('offset',0)
             if type(offset)!=int or offset<0:raise ValueError('offset không hợp lệ')
@@ -502,25 +527,11 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
             douyin_profile.dialog(r,url,import_profile)
             return dict(message='Đã mở cửa sổ. Người dùng bấm Quét toàn trang trong VietClip.')
         if action=='add':
-            urls=args.get('urls')
-            if not isinstance(urls,list) or not 1<=len(urls)<=50:raise ValueError('Cần 1–50 link video.')
-            normalized=[]
-            for raw in urls:
-                if not isinstance(raw,str) or len(raw)>2048:raise ValueError('Link không hợp lệ.')
-                parsed=urlsplit(raw)
-                if parsed.scheme!='https' or parsed.netloc not in ('www.douyin.com','douyin.com','v.douyin.com','m.douyin.com','bilibili.com','www.bilibili.com','m.bilibili.com','b23.tv','www.bilibili.tv','bilibili.tv'):
-                    raise ValueError('Chỉ nhận link HTTPS của Douyin hoặc Bilibili.')
-                links=douyin_links(raw)
-                if len(links)!=1 or not (bili_source.links(links[0]) or re.fullmatch(r'https://(?:www\.douyin\.com/video/\d{19}|v\.douyin\.com/[\w-]+/?)',links[0])):
-                    raise ValueError('Hãy gửi từng link video riêng biệt.')
-                normalized.append(links[0])
-            voice=args.get('voice')
-            title=args.get('title')
-            if voice is not None and voice not in voices:raise ValueError('Chọn giọng từ status.')
-            if title is not None and (not isinstance(title,str) or len(title)>120 or any(ord(c)<32 for c in title)):
-                raise ValueError('Tiêu đề tối đa 120 ký tự trên một dòng.')
+            normalized=check_add(args)
+            urls,voice,title=args['urls'],args.get('voice'),args.get('title')
             (default_voice,gain),options=snapshot()
             if title is not None:options=(*options[:-1],title.strip())
+            if args.get('notes'):options=(*options,dict(notes=args['notes'].strip()))
             config=((voice or default_voice,gain),options)
             known={studio.identity(x['src']) for x in jobs.values() if x['state'] not in ('Lỗi','Đã hủy')}
             ids=[]
@@ -567,6 +578,14 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
             r.deiconify();r.lift();return
         if action=='profile':return dispatch('profile',dict(url=data))
         if action=='show':reveal(editor('files',data)[0]);return
+        if action=='open':os.startfile(editor('files',data)[0]);return
+        if action in ('rename','remove'):
+            j=next((j for j in jobs.values() if j['uid']==data['uid']),None)
+            if not j:raise ValueError('Video không còn trong thư viện.')
+            if j['state'] in ('Đang xuất','Tạm dừng'):raise ValueError('Đợi video xuất xong.')
+            if action=='remove':remove(j);return
+            if not str(data.get('name') or '').strip():raise ValueError('Nhập tên video.')
+            rename_job(j,data['name']);return
         if action=='pause':pause();return
         if action=='cancel':cancel();return
         if action=='start':

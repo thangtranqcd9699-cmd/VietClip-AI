@@ -159,6 +159,9 @@ class Channels:
             self.note='Đã xóa liên kết trên máy và hủy lịch chờ tương ứng.'
             self.save()
 
+    def waiting(self,path):
+        return any(j['state'] in ('Chờ','Đang gửi') and Path(j['path'])==Path(path) for j in self.data['jobs'])
+
     def cancel(self,uid):
         with self.lock:
             for j in self.data['jobs']:

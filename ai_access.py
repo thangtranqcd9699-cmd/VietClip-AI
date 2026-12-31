@@ -1,10 +1,14 @@
 """Local connection approval and minimal activity records for VietClip."""
 from pathlib import Path
-import sqlite3, time, tkinter as tk
+import json, sqlite3, time, tkinter as tk
 from tkinter import ttk, messagebox
 
 ACTIONS={'status':'Xem hàng chờ','add':'Thêm video','export':'Bắt đầu xuất',
-         'pause':'Tạm dừng','resume':'Tiếp tục','profile':'Mở trang cá nhân'}
+         'pause':'Tạm dừng','resume':'Tiếp tục','profile':'Mở trang cá nhân',
+         'schedule':'Hẹn giờ xuất','schedules':'Xem lịch','cancel':'Hủy hẹn giờ xuất',
+         'post':'Đặt lịch đăng','unpost':'Hủy lịch đăng'}
+# These reach the user's channels, so they need a separate permission.
+PUBLISH=('post','unpost')
 BLUE='#2255c9'
 INK='#142c4a'
 MUTED='#516780'
@@ -52,10 +56,31 @@ class Access:
         with db:db.execute('UPDATE events SET result=? WHERE id=?',(result,key))
         self.changed()
 
+    def trusted(self):
+        try:data=json.loads(self.path.with_name('ai-trusted.json').read_text('utf8'))
+        except (OSError,ValueError):return {}
+        return data if isinstance(data,dict) else {}
+
+    def remember(self,key,entry):
+        data=self.trusted()
+        data.pop(key,None)
+        if entry:data[key]=entry
+        file=self.path.with_name('ai-trusted.json')
+        tmp=file.with_suffix('.tmp')
+        tmp.write_text(json.dumps(data,ensure_ascii=False),'utf8')
+        tmp.replace(file)
+
+    def restore(self):
+        """Bring back clients the user chose to remember."""
+        for key,i in self.trusted().items():
+            self.clients[key]=dict(name=i['name'],state='Đã cấp quyền',saved=True,publish=bool(i.get('publish')))
+        self.changed()
+
     def revoke(self,key):
         if key not in self.clients:return
         info=self.clients[key]
         info['state']='Đã thu hồi'
+        if info.pop('saved',False):self.remember(key,None)
         self.changed()
         self.record(info['name'],'Thu hồi quyền','Đã chặn')
 
@@ -71,9 +96,11 @@ class Access:
         if self.root.state()=='normal':w.transient(self.root)
         else:w.attributes('-topmost',True)
         w.protocol('WM_DELETE_WINDOW',w.destroy)
-        answer=[False]
+        answer=[None]
+        save=tk.BooleanVar(w)
+        publish=tk.BooleanVar(w)
         def allow():
-            answer[0]=True
+            answer[0]=dict(save=save.get(),publish=publish.get())
             w.destroy()
         top=tk.Frame(w,bg=INK)
         top.pack(fill='x')
@@ -82,10 +109,14 @@ class Access:
         body.pack(fill='x')
         label(body,name,13,BLUE,True).pack(anchor='w')
         label(body,'Lệnh đầu tiên  •  '+action,11,INK,True).pack(anchor='w',pady=(6,12))
-        label(body,'Nếu đồng ý, kết nối này được xem hàng chờ, thêm video, mở cửa sổ quét và điều khiển xuất cho đến khi bạn thu hồi hoặc tắt API.',wraplength=430,justify='left').pack(anchor='w')
+        label(body,'Nếu đồng ý, kết nối này được xem hàng chờ, thêm video, hẹn giờ xuất, mở cửa sổ quét và điều khiển xuất cho đến khi bạn thu hồi hoặc tắt API.',wraplength=430,justify='left').pack(anchor='w')
         label(body,'Tên do ứng dụng tự khai báo. Chỉ cho phép nếu bạn vừa yêu cầu kết nối.',10,RED,True,wraplength=430,justify='left').pack(anchor='w',pady=12)
+        for text,var in [('Ghi nhớ kết nối này để dùng từ xa, không hỏi lại',save),
+                         ('Cho phép đặt và hủy lịch đăng lên kênh đã liên kết',publish)]:
+            tk.Checkbutton(body,text=text,variable=var,bg='white',fg=INK,activebackground='white',
+                           font=('Segoe UI',10),anchor='w').pack(fill='x')
         bar=tk.Frame(body,bg='white')
-        bar.pack(fill='x',pady=(5,0))
+        bar.pack(fill='x',pady=(12,0))
         button(bar,'Cho phép phiên này',allow).pack(side='right')
         deny=button(bar,'Từ chối',w.destroy,PAPER,INK)
         deny.pack(side='right',padx=8)
@@ -120,12 +151,17 @@ class Access:
             if not active() or time.monotonic()>=deadline:
                 self.record(name,title,'Đã hủy')
                 return 403,dict(error='Phiên đã kết thúc.')
-            info=self.clients[key]=dict(name=name,state='Đã cấp quyền' if ok else 'Đã từ chối')
+            info=self.clients[key]=dict(name=name,state='Đã cấp quyền' if ok else 'Đã từ chối',
+                saved=bool(ok and ok['save']),publish=bool(ok and ok['publish']))
+            if info['saved']:self.remember(key,dict(name=name,publish=info['publish']))
             self.record(name,'Cấp quyền',info['state'])
         name=info['name']
         if info['state']!='Đã cấp quyền':
             self.record(name,title,'Bị chặn')
             return 403,dict(error='Kết nối bị từ chối hoặc đã bị thu hồi. Hãy kết nối lại để xin quyền mới.')
+        if action in PUBLISH and not info.get('publish'):
+            self.record(name,title,'Bị chặn')
+            return 403,dict(error='Kết nối chưa có quyền đăng. Thu hồi trong VietClip, kết nối lại và đánh dấu quyền đặt lịch đăng.')
         row=self.record(name,title,'Đang xử lý')
         try:
             result=dispatch(action,args)
@@ -233,7 +269,7 @@ class Panel:
         self.badge.config(text='●  Đang bật' if on else '○  Đang tắt',fg='#83edce' if on else '#d6e2f3')
         clients=self.access.clients
         count=sum(i['state']=='Đã cấp quyền' for i in clients.values())
-        self.summary.config(text=f'{count} kết nối được phép   •   Mỗi kết nối mới cần bạn duyệt. Tắt API để kết thúc tất cả quyền.')
+        self.summary.config(text=f'{count} kết nối được phép   •   Mỗi kết nối mới cần bạn duyệt. Tắt API để chặn mọi lệnh. Kết nối đã ghi nhớ dùng lại được khi bật API.')
         for key in self.people.get_children():
             if key not in clients:self.people.delete(key)
         for key,i in clients.items():
