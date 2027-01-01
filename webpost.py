@@ -5,6 +5,7 @@ visible window with the same profile. When a site asks for verification or looks
 expected, the window stays open and the person finishes the post."""
 import os,re,subprocess,sys,threading,time
 from pathlib import Path
+from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parent
 SITES={
     'yt':dict(name='YouTube',login='https://studio.youtube.com/',upload='https://www.youtube.com/upload',
@@ -136,7 +137,11 @@ class Web:
                 tab.goto(SITES[site]['me'],wait_until='domcontentloaded',timeout=30000)
                 tab.wait_for_timeout(2500)
                 name=re.sub(r'^\(\d+\+?\)\s*|\s*[|•-]\s*Facebook\s*$','',tab.title()).strip()
-                if name!='Facebook':who['name']=name[:80]
+                if name in ('','Facebook'):
+                    # Facebook often leaves the title plain, but /me leads to the address of the Page.
+                    name=urlsplit(tab.url).path.strip('/')
+                    if '/' in name or name in ('me','profile.php'):name=''
+                who['name']=name[:80]
             except Error:pass
         return who
 
@@ -271,15 +276,27 @@ def youtube(page,job,tell):
     until(page,lambda:ready(button),60)
     return button
 
+def tiktok_notices(page):
+    """Close notices that cover the form. Offers to change an account setting are declined."""
+    offer=page.get_by_role('dialog').filter(has_text=re.compile('kiểm tra nội dung tự động|automatic content check',re.I))
+    for button in (offer.get_by_role('button',name=re.compile('^(Hủy|Cancel)$')),page.get_by_role('button',name=re.compile('^(Đã hiểu|Got it)$'))):
+        if button.count() and button.first.is_visible():
+            button.first.click(timeout=5000)
+            page.wait_for_timeout(600)
+
 def tiktok(page,job,tell):
     page.locator('input[type=file]').first.set_input_files(job['path'],timeout=60000)
     tell('Đang điền thông tin và tải video lên')
     box=page.locator('[contenteditable=true]').first
     box.wait_for(timeout=120000)
-    page.wait_for_timeout(1500)
+    # The notices appear a few seconds after the form.
+    for _ in range(6):
+        page.wait_for_timeout(1000)
+        tiktok_notices(page)
     write(page,box,caption(job))
     button=page.locator('[data-e2e=post_video_button]')
     until(page,lambda:ready(button),UPLOAD)
+    tiktok_notices(page)
     return button
 
 def facebook(page,job,tell):
@@ -293,9 +310,15 @@ def facebook(page,job,tell):
         until(page,lambda:box.is_visible() or step.count() and ready(step.last),UPLOAD)
         if not box.is_visible():step.last.click()
     write(page,box,caption(job))
-    button=page.get_by_role('button',name=re.compile('^(Đăng|Publish|Post)$')).last
-    until(page,lambda:button.count() and ready(button),UPLOAD)
-    return button
+    # The text comes first on the real page, and the final button one or more steps later.
+    button=page.get_by_role('button',name=re.compile('^(Đăng|Publish|Post)$'))
+    for _ in range(5):
+        until(page,lambda:button.count() and ready(button.last) or step.count() and ready(step.last),UPLOAD)
+        if button.count() and button.last.is_visible():break
+        step.last.click()
+        page.wait_for_timeout(2000)
+    until(page,lambda:button.count() and ready(button.last),UPLOAD)
+    return button.last
 
 def visible(page,selector):
     return any(x.is_visible() for x in page.locator(selector).all())

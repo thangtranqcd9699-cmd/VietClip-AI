@@ -1,4 +1,4 @@
-# VietClip 3.2.1
+# VietClip 3.2.2
 
 Ứng dụng Windows xử lý video Douyin và Bilibili, tạo phụ đề tiếng Việt, lồng tiếng và quản lý hàng chờ. Chạy VietClip3.cmd để mở desktop3.py hoặc VietClip.cmd để dùng giao diện cũ. Ứng dụng, dùng Python 3.12 và Tkinter.
 

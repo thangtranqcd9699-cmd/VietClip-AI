@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import app,channels3,output3,export_queue,planner,personal
 ROOT=Path(__file__).resolve().parent
 # Shown in the window. Raise it with every installed update: 3.1.1 for fixes, 3.2 for new features.
-VERSION='3.2.1'
+VERSION='3.2.2'
 RELEASED='01/01/2027'
 DATA=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'VietClip'
 def filespec(t):
