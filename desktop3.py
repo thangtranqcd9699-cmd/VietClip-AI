@@ -6,6 +6,9 @@ from tkinter import filedialog,messagebox
 from urllib.parse import urlsplit
 import app,channels3,output3,export_queue,planner,personal
 ROOT=Path(__file__).resolve().parent
+# Shown in the window. Raise it with every installed update: 3.1.1 for fixes, 3.2 for new features.
+VERSION='3.2.1'
+RELEASED='01/01/2027'
 DATA=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'VietClip'
 def filespec(t):
     return {'video':'*.mp4 *.mov *.webm *.mkv *.avi *.m4v','music':'*.mp3 *.wav *.m4a *.aac *.ogg *.flac',
@@ -315,7 +318,9 @@ class Desktop:
                 if not self.valid():return self.send_error(403)
                 if self.path in ('/','/desktop3.js','/VietClip.ico'):
                     f=ROOT/(self.path[1:] or 'desktop3.html')
-                    return self.senddata(f.read_bytes(),mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
+                    body=f.read_bytes()
+                    if f.suffix=='.html':body=body.replace(b'{{VERSION}}',VERSION.encode()).replace(b'{{RELEASED}}',RELEASED.encode())
+                    return self.senddata(body,mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
                 key=self.path.removeprefix('/asset/')
                 if key not in ui.assets:return self.send_error(404)
                 file,kind,_=ui.assets[key]
@@ -396,8 +401,8 @@ class Desktop:
 def launch(root):
     ui=root.ui=Desktop(root)
     ui.start()
-    root.title('VietClip 3.0 • Công cụ nâng cao và dịch vụ lịch đăng')
-    app.ttk.Button(root,text='Mở Studio 3.0',command=ui.open).place(x=185,y=28,width=100,height=34)
+    root.title(f'VietClip {VERSION} • Công cụ nâng cao và dịch vụ lịch đăng')
+    app.ttk.Button(root,text='Mở Studio '+VERSION,command=ui.open).place(x=185,y=28,width=100,height=34)
     root.withdraw()
     root.protocol('WM_DELETE_WINDOW',root.withdraw)
     def wake():

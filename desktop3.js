@@ -11,7 +11,7 @@ function node(parent,tag,text,cls=''){const n=document.createElement(tag);n.clas
 function act(p,label,handler,cls='mini'){const b=node(p,'button',label,cls);b.onclick=handler;return b}
 function clear(id){const p=el(id);p.replaceChildren();return p}
 function say(text){el('notice').textContent=text;el('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>el('notice').hidden=true,8500)}
-const connection=node(root,'div','Đã mất kết nối. Mở lại VietClip 3.0 từ Desktop để kết nối lại.')
+const connection=node(root,'div','Đã mất kết nối. Mở lại VietClip từ Desktop để kết nối lại.')
 connection.id='vconnection';connection.hidden=true;root.prepend(connection)
 async function call(action,params={}){
  const audio=action==='music'
@@ -502,7 +502,7 @@ function drawWeb(ch){
   const row=node(list,'div','','item')
   node(row,'span',sites[w.id],'brand '+w.id)
   const d=node(row,'div','','colfill')
-  node(d,'b',w.name);node(d,'div',ch.signing===w.id?'Đang chờ bạn đăng nhập':w.linked?'Đã đăng nhập':'Chưa đăng nhập','muted')
+  node(d,'b',w.name);node(d,'div',ch.signing===w.id?'Đang chờ bạn đăng nhập':w.linked?'Đã đăng nhập'+(w.who?' · '+w.who:''):'Chưa đăng nhập','muted')
   if(ch.signing===w.id)act(row,'Tôi đã đăng nhập xong',()=>call('webdone'),'primary')
   else{
    act(row,w.linked?'Đăng nhập lại':'Đăng nhập',async()=>{await call('weblogin',{site:w.id});poll()},w.linked?'mini':'soft').disabled=ch.login
@@ -531,7 +531,7 @@ function drawAccounts(){
    const c=node(label,'input','');c.type='checkbox';c.value=value;c.checked=picked.has(value);c.onchange=plan
   }
   drawWeb(ch)
-  for(const w of ch.web)if(w.linked)offer('web:'+w.id,w.name+' · Trình duyệt')
+  for(const w of ch.web)if(w.linked)offer('web:'+w.id,w.name+(w.who?' · '+w.who:'')+' · Trình duyệt')
   for(const [p,name] of Object.entries(labels)){
    let matches=ch.accounts.filter(a=>a.platform===p)
    let row=node(list,'div','','item')
@@ -624,7 +624,7 @@ async function poll(){
   el('stock').hidden=!state.stock
   el('mine').textContent=state.mine?'Đã lưu. Chọn “Giọng của tôi • AI” trong danh sách để dùng.':'Chưa có. Thu âm 12 giây hoặc chọn tệp mẫu, xử lý ngay trên máy.'
   el('outputfolder').textContent='Lưu tại '+state.folder
-  el('foot').textContent=state.running?state.progress+'% · '+state.message:'VietClip 3.0 · Xử lý trên máy'
+  el('foot').textContent=state.running?state.progress+'% · '+state.message:'VietClip '+root.dataset.version+' · '+root.dataset.released+' · Xử lý trên máy'
   el('load').disabled=!!state.download?.busy
   el('load').textContent=state.download?.busy?'Đang tải…':'Tải video'
   if(state.download&&!state.download.busy){

@@ -1,6 +1,6 @@
 """Post videos through a separate browser profile that the person signs in to by hand.
 
-Signing in happens in an ordinary Edge window, so VietClip never sees a password. Uploading opens a
+Signing in happens in an ordinary Chrome (or Edge) window, so VietClip never sees a password. Uploading opens a
 visible window with the same profile. When a site asks for verification or looks different than
 expected, the window stays open and the person finishes the post."""
 import os,re,subprocess,sys,threading,time
@@ -12,24 +12,53 @@ SITES={
     'tt':dict(name='TikTok',login='https://www.tiktok.com/login',upload='https://www.tiktok.com/tiktokstudio/upload',
               home='https://www.tiktok.com/',cookies=('sessionid',),domains=r'(^|\.)tiktok\.com$'),
     'fb':dict(name='Facebook Reels',login='https://www.facebook.com/',upload='https://www.facebook.com/reels/create/',
-              home='https://www.facebook.com/',cookies=('c_user',),domains=r'(^|\.)facebook\.com$')}
+              home='https://www.facebook.com/',me='https://www.facebook.com/me',cookies=('c_user',),domains=r'(^|\.)facebook\.com$')}
 REVIEW=30*60
 UPLOAD=90*60
+# Chrome writes new cookies to disk within about 30 seconds.
+SAVED=35
 
 def browser():
-    for base in ('ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA'):
-        for name in ('Microsoft/Edge/Application/msedge.exe','Google/Chrome/Application/chrome.exe'):
+    """Chrome when it is installed, otherwise Edge."""
+    for name in ('Google/Chrome/Application/chrome.exe','Microsoft/Edge/Application/msedge.exe'):
+        for base in ('ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA'):
             path=Path(os.environ.get(base) or '.')/name
             if path.is_file():return path
-    raise ValueError('Cần Microsoft Edge hoặc Google Chrome.')
+    raise ValueError('Cần Google Chrome hoặc Microsoft Edge.')
+
+def browser_name():
+    return 'Chrome' if browser().name=='chrome.exe' else 'Edge'
+
+def windows(pid):
+    """How many windows of this process the person can see."""
+    import ctypes
+    from ctypes import wintypes
+    user=ctypes.WinDLL('user32')
+    found=[]
+    @ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
+    def look(handle,_):
+        owner=wintypes.DWORD()
+        user.GetWindowThreadProcessId(wintypes.HWND(handle),ctypes.byref(owner))
+        if owner.value==pid and user.IsWindowVisible(wintypes.HWND(handle)):found.append(handle)
+        return True
+    user.EnumWindows(look,0)
+    return len(found)
+
+def stop(pid):
+    subprocess.run(['taskkill','/PID',str(pid),'/T','/F'],capture_output=True,creationflags=0x08000000)
 
 class Web:
     headless=False
     def __init__(self,folder):
-        self.profile=Path(folder)/'web-profile'
+        self.folder=Path(folder)
         # One browser at a time can use the profile.
         self.lock=threading.Lock()
         self.window=None
+
+    @property
+    def profile(self):
+        # Chrome and Edge cannot share a profile.
+        return self.folder/('web-profile-'+browser_name().lower())
 
     def context(self,pw,headless):
         return pw.chromium.launch_persistent_context(str(self.profile),executable_path=str(browser()),
@@ -41,21 +70,48 @@ class Web:
         return sync_playwright()
 
     def sign_in(self,site,extra=()):
-        """Open a normal browser window and wait until the person closes it. Returns whether they are signed in."""
+        """Open a normal browser window and wait until the person closes it.
+        Returns who is signed in (empty when the site has no Pages), or None."""
         if not self.lock.acquire(blocking=False):raise ValueError('Trình duyệt đăng bài đang được dùng. Đợi xong rồi thử lại.')
         try:
             self.profile.mkdir(parents=True,exist_ok=True)
+            self.clear_leftover()
             self.window=subprocess.Popen([str(browser()),'--user-data-dir='+str(self.profile),'--no-first-run','--no-default-browser-check',
                 '--disable-background-mode','--window-size=1000,820',*extra,SITES[site]['login']])
-            self.window.wait()
+            self.wait_closed(self.window)
             self.window=None
             with self.playwright() as pw:
                 ctx=self.context(pw,True)
-                try:return self.signed(ctx,site)
+                try:return self.identity(ctx,site,True) if self.signed(ctx,site) else None
                 finally:ctx.close()
         finally:
             self.window=None
             self.lock.release()
+
+    def wait_closed(self,process):
+        """Wait until the window is gone. The browser may stay in the background after that, so it is ended."""
+        seen,gone=False,None
+        while process.poll() is None:
+            if windows(process.pid):seen,gone=True,None
+            elif seen:
+                gone=gone or time.monotonic()
+                if time.monotonic()-gone>SAVED:
+                    stop(process.pid)
+                    process.wait(15)
+                    return
+            time.sleep(.4)
+
+    def clear_leftover(self):
+        """End a windowless browser that still holds this profile, for example after VietClip was closed."""
+        from performance import psutil
+        mine='--user-data-dir='+str(self.profile)
+        for p in psutil.process_iter(['name','cmdline']):
+            line=p.info['cmdline'] or []
+            if p.info['name'] not in ('chrome.exe','msedge.exe') or mine not in line or any(x.startswith('--type=') for x in line):continue
+            if windows(p.pid):raise ValueError('Cửa sổ đăng nhập cũ vẫn đang mở. Đóng cửa sổ đó rồi thử lại.')
+            stop(p.pid)
+            try:p.wait(15)
+            except psutil.Error:pass
 
     def finish_sign_in(self):
         """Close the sign-in window the way its X button does, so the browser saves the session."""
@@ -65,6 +121,31 @@ class Web:
     def signed(self,ctx,site):
         names={c['name'] for c in ctx.cookies(SITES[site]['home'])}
         return all(name in names for name in SITES[site]['cookies'])
+
+    def identity(self,ctx,site,named=False):
+        """Facebook posts as the personal profile or as one of its Pages. Tell which one is active."""
+        if site!='fb':return {}
+        found={c['name']:c['value'] for c in ctx.cookies(SITES[site]['home'])}
+        page=found.get('i_user') or ''
+        who=dict(id=page or found.get('c_user') or '',page=bool(page),name='')
+        if named:
+            # The name only helps the person recognise the Page. The id is what is compared.
+            from playwright.sync_api import Error
+            try:
+                tab=ctx.new_page()
+                tab.goto(SITES[site]['me'],wait_until='domcontentloaded',timeout=30000)
+                tab.wait_for_timeout(2500)
+                name=re.sub(r'^\(\d+\+?\)\s*|\s*[|•-]\s*Facebook\s*$','',tab.title()).strip()
+                if name!='Facebook':who['name']=name[:80]
+            except Error:pass
+        return who
+
+    def check_identity(self,ctx,job):
+        who=job.get('who') or {}
+        if job['account']!='fb':return
+        if not who.get('id'):raise ValueError('Chưa biết sẽ đăng với tên nào. Đăng nhập lại Facebook, chọn Trang rồi đặt lịch mới.')
+        if self.identity(ctx,'fb')['id']!=who['id']:
+            raise ValueError(f'Facebook đang ở tài khoản khác, không phải {label(who)}. Chưa đăng. Đăng nhập lại và chọn đúng Trang.')
 
     def sign_out(self,site):
         if not self.lock.acquire(blocking=False):raise ValueError('Trình duyệt đăng bài đang được dùng. Đợi xong rồi thử lại.')
@@ -83,6 +164,7 @@ class Web:
         tell('Đang mở trình duyệt')
         if not self.lock.acquire(timeout=15*60):raise ValueError('Cửa sổ đăng nhập vẫn đang mở. Đóng lại rồi đặt lịch mới.')
         try:
+            self.clear_leftover()
             with self.playwright() as pw:
                 from playwright.sync_api import Error
                 ctx=self.context(pw,self.headless)
@@ -91,11 +173,14 @@ class Web:
                 sent=('Đã đăng qua trình duyệt • ' if site=='yt' else 'Đã gửi qua trình duyệt, nên xem lại trên kênh • ')+info['name']
                 try:
                     if not self.signed(ctx,site):raise ValueError(f'Chưa đăng nhập {info["name"]} hoặc phiên đã hết hạn. Đăng nhập lại trong Cài đặt.')
+                    self.check_identity(ctx,job)
                     page=ctx.pages[0] if ctx.pages else ctx.new_page()
                     page.set_default_timeout(40000)
                     try:
                         page.goto(info['upload'],wait_until='domcontentloaded',timeout=90000)
                         button=STEPS[site](page,job,tell)
+                        # The active Page can change while a long video uploads.
+                        self.check_identity(ctx,job)
                         reached=True
                         if auto:
                             tell('Đang bấm Đăng')
@@ -130,6 +215,9 @@ class Web:
                 if page.is_closed():return False
                 time.sleep(.5)
         return False
+
+def label(who):
+    return ('Trang ' if who.get('page') else 'trang cá nhân ')+(who.get('name') or '…'+who.get('id','')[-4:])
 
 def until(page,check,seconds):
     """Wait for a page condition. Raises the same error as any other missing element."""

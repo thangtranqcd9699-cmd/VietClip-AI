@@ -125,7 +125,7 @@ class Channels:
         with self.lock:
             linked={a['id'] for a in self.data['accounts'].get('web',[])}
             return dict(note=self.note,login=self.login,signing=self.signing,webauto=bool(self.data.get('webauto')),
-                web=[dict(id=k,name=v['name'],linked=k in linked) for k,v in webpost.SITES.items()],configured=list(self.data['config']),
+                web=[dict(id=k,name=v['name'],linked=k in linked,who=self.who(k)) for k,v in webpost.SITES.items()],configured=list(self.data['config']),
                 accounts=[dict(platform=p,id=a['id'],name=a['name']) for p,items in self.data['accounts'].items() for a in items],
                 schedule=[dict({k:j[k] for k in ('uid','title','dest','at','state')},hint=self.hints.get(j['uid'],'')) for j in self.data['jobs'][-100:][::-1]])
 
@@ -159,21 +159,30 @@ class Channels:
             finally:self.login=False
         threading.Thread(target=run,daemon=True).start()
 
+    def who(self,site):
+        """The Page or profile that posts go to, in words. Empty for sites without Pages."""
+        a=next((a for a in self.data['accounts'].get('web',[]) if a['id']==site),None)
+        if not a or site!='fb':return ''
+        return webpost.label(a['who']) if (a.get('who') or {}).get('id') else 'chưa rõ Trang, hãy đăng nhập lại'
+
     def web_sign_in(self,site):
         name=webpost.SITES[site]['name']
         with self.lock:
             if self.login or self.busy:raise ValueError('Hãy đợi tác vụ hiện tại hoàn tất.')
+            window=webpost.browser_name()
             self.login,self.signing=True,site
-            self.note=f'Đăng nhập {name} trong cửa sổ vừa mở, rồi bấm Tôi đã đăng nhập xong.'
+            self.note=f'Đăng nhập {name} trong cửa sổ {window} vừa mở, '+('chuyển sang Trang muốn đăng, ' if site=='fb' else '')+'rồi bấm Tôi đã đăng nhập xong. Sau đó đợi tối đa một phút.'
         def run():
             try:
-                ok=self.web.sign_in(site)
+                found=self.web.sign_in(site)
+                ok=found is not None
                 with self.lock:
                     accounts=[a for a in self.data['accounts'].get('web',[]) if a['id']!=site]
-                    if ok:accounts.append(dict(id=site,name=name))
+                    if ok:accounts.append(dict(id=site,name=name+(' · '+webpost.label(found) if found else ''),who=found))
                     self.data['accounts']['web']=accounts
                     self.save()
-                self.note=f'Đã đăng nhập {name}.' if ok else f'Chưa thấy đăng nhập {name}. Thử lại và đợi trang chính hiện ra rồi mới bấm xong.'
+                self.note=(f'Đã đăng nhập {name}.'+(f' Video sẽ đăng lên {webpost.label(found)}.' if found else '')+
+                    (' Nếu muốn đăng lên Trang, bấm Đăng nhập lại và chuyển sang Trang trước.' if found and not found['page'] else '')) if ok else f'Chưa thấy đăng nhập {name}. Thử lại và đợi trang chính hiện ra rồi mới bấm xong.'
             except Exception as exc:
                 self.note=str(exc) if type(exc) is ValueError else 'Không mở được trình duyệt đăng bài. Đóng cửa sổ đăng nhập cũ rồi thử lại.'
             finally:self.login,self.signing=False,''
@@ -234,6 +243,7 @@ class Channels:
                 p,ident=target.split(':',1)
                 a=next((a for a in self.data['accounts'].get(p,[]) if a['id']==ident),None)
                 if not a:raise ValueError('Tài khoản chưa được liên kết.')
+                if target=='web:fb' and not (a.get('who') or {}).get('id'):raise ValueError('Đăng nhập lại Facebook trong Cài đặt để VietClip ghi nhớ Trang sẽ đăng.')
                 for i,path in enumerate(paths):
                     when=at+gap*60*i
                     if any(j['at']==when and j['platform']==p and j['account']==ident and j['state']=='Chờ' for j in self.data['jobs']):
@@ -242,7 +252,7 @@ class Channels:
                         size=path.stat().st_size,modified=path.stat().st_mtime_ns,at=when,state='Chờ',
                         dest={'yt':'YouTube','fb':'Reels'}.get(p,'Trình duyệt')+' · '+a['name'],
                         title=data['title'][:80]+(f' · Phần {i+1}' if len(paths)>1 else ''),desc=data['desc'][:2000],
-                        privacy=data['privacy'],kids=bool(data['kids']),synthetic=bool(data['synthetic'])))
+                        privacy=data['privacy'],kids=bool(data['kids']),synthetic=bool(data['synthetic']),who=a.get('who') or {}))
             self.data['jobs'].extend(pending)
             try:self.save()
             except Exception:

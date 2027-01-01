@@ -28,6 +28,9 @@ def test(root):
                     raise AssertionError((code,errors,page.locator('#vnotice').text_content(),page.inner_text('#vprogress')))
                 page.goto(ui.url)
                 wait_until("document.querySelector('#vvoice').options.length>4")
+                # One version number, shown in the title, the header and the footer
+                wait_until("el('foot').textContent.includes(root.dataset.released)")
+                assert page.title()=='VietClip '+desktop3.VERSION and page.locator('.head .tag').inner_text()==desktop3.VERSION and '{{' not in page.content()
                 def pick_music():
                     with page.expect_file_chooser() as fc:page.click('#vmusic')
                     fc.value.set_files(str(d/'song.wav'))

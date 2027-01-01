@@ -47,9 +47,9 @@ with tempfile.TemporaryDirectory() as tmp,patch.object(c,'protect',lambda data,e
         end=time.monotonic()+5
         while channels.login or channels.busy:
             assert time.monotonic()<end;time.sleep(.02)
-    with patch.object(channels.web,'sign_in',return_value=False):channels.web_sign_in('tt');settle()
+    with patch.object(channels.web,'sign_in',return_value=None):channels.web_sign_in('tt');settle()
     assert not channels.data['accounts']['web'] and 'Chưa thấy' in channels.note
-    with patch.object(channels.web,'sign_in',return_value=True):
+    with patch.object(channels.web,'sign_in',return_value={}):
         for site in ('tt','yt'):channels.web_sign_in(site);settle()
     assert [w['linked'] for w in channels.summary()['web']]==[True,True,False]
     assert channels.book(files[:1],{**opts,'targets':['web:tt','web:yt']})==2
@@ -57,6 +57,18 @@ with tempfile.TemporaryDirectory() as tmp,patch.object(c,'protect',lambda data,e
     due=next(j for j in mine if j['account']=='tt');due['at']=int(time.time())-1
     with patch.object(channels.web,'publish',return_value='Đã gửi') as sent:channels.tick();settle()
     assert due['state']=='Đã gửi' and sent.call_args.args[0] is due and sent.call_args.args[2] is False
+    # Facebook remembers the chosen Page, and every post is tied to the Page it was booked for
+    page=dict(id='77',page=True,name='Xóm Thú Nhỏ')
+    with patch.object(channels.web,'sign_in',return_value=page):channels.web_sign_in('fb');settle()
+    assert channels.summary()['web'][2]['who']=='Trang Xóm Thú Nhỏ' and 'Trang Xóm Thú Nhỏ' in channels.note
+    channels.book(files[:1],{**opts,'targets':['web:fb']})
+    assert channels.data['jobs'][-1]['who']==page and 'Xóm Thú Nhỏ' in channels.data['jobs'][-1]['dest']
+    with patch.object(channels.web,'sign_in',return_value=dict(id='5',page=False,name='')):channels.web_sign_in('fb');settle()
+    assert 'trang cá nhân' in channels.note and channels.data['jobs'][-1]['who']==page
+    channels.data['accounts']['web'][-1].pop('who')
+    try:channels.book(files[:1],{**opts,'at':opts['at']+60,'targets':['web:fb']})
+    except ValueError as exc:assert 'ghi nhớ Trang' in str(exc)
+    else:raise AssertionError('booked without a Page')
     with patch.object(channels.web,'sign_out'):channels.web_sign_out('yt');settle()
     assert next(j for j in mine if j['account']=='yt')['state']=='Đã hủy' and not channels.summary()['web'][0]['linked']
     # Two channels at the same time: a slow first upload must not drop the second one.

@@ -1,4 +1,4 @@
-<!doctype html><html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VietClip 3.0</title><link rel="icon" href="/VietClip.ico"></head><body><div id="vcstudio" aria-label="VietClip 3.0">
+<!doctype html><html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VietClip {{VERSION}}</title><link rel="icon" href="/VietClip.ico"></head><body><div id="vcstudio" data-version="{{VERSION}}" data-released="{{RELEASED}}" aria-label="VietClip {{VERSION}}">
 <style>
 #vcstudio{--vio:#8165ff;--bg:#101116;--pane:#191a22;--line:#30323c;--txt:#f5f5fb;--dim:#a7abba;--in:#23252f;--rad:10px;color-scheme:dark;background:var(--bg);color:var(--txt);font:13px/1.5 "Segoe UI",Arial,sans-serif;border-radius:16px;overflow:hidden;container-type:inline-size}
 #vcstudio.light{--bg:#f2f3f8;--pane:#fff;--line:#dde0eb;--txt:#1c2034;--dim:#60677b;--in:#f1f2f7;color-scheme:light}
@@ -179,7 +179,7 @@ body:has(.light){background:#f2f3f8}
 @container(max-width:670px){#vcstudio .desk{grid-template-columns:minmax(0,1fr)}#vcstudio .stage{position:static}#vcstudio .area{padding:12px}}
 </style>
 
-<div class="head row"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12.296 3.464 3.02 3.956"/><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m6.18 5.276 3.1 3.899"/></svg></div><strong>VietClip</strong><span class="tag">3.0</span><span class="muted project">Dự án mới</span><button class="push" id="vtheme" aria-label="Chuyển sáng tối"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v2"/><path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"/><path d="M16 12a4 4 0 0 0-4-4"/><path d="m19 5-1.256 1.256"/><path d="M20 12h2"/></svg></button></div>
+<div class="head row"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12.296 3.464 3.02 3.956"/><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m6.18 5.276 3.1 3.899"/></svg></div><strong>VietClip</strong><span class="tag">{{VERSION}}</span><span class="muted project">Dự án mới</span><button class="push" id="vtheme" aria-label="Chuyển sáng tối"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v2"/><path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"/><path d="M16 12a4 4 0 0 0-4-4"/><path d="m19 5-1.256 1.256"/><path d="M20 12h2"/></svg></button></div>
 <div class="shell">
 <nav aria-label="Menu chính">
 <button data-nav="make"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg> Làm video</button>
@@ -254,7 +254,7 @@ body:has(.light){background:#f2f3f8}
 </div></div></section>
 <section id="vaccounts" class="page" hidden><h2>Tài khoản đăng video</h2>
 <p id="vnote" class="notify" role="status"></p>
-<div class="box"><h3>Đăng nhập bằng trình duyệt</h3><div class="notice">Mở một cửa sổ trình duyệt riêng để bạn tự đăng nhập. VietClip không thấy mật khẩu, phiên đăng nhập chỉ lưu trên máy này.</div>
+<div class="box"><h3>Đăng nhập bằng trình duyệt</h3><div class="notice">Mở một cửa sổ trình duyệt riêng để bạn tự đăng nhập. VietClip không thấy mật khẩu, phiên đăng nhập chỉ lưu trên máy này. Với Facebook, hãy chuyển sang Trang muốn đăng trước khi bấm xong. VietClip ghi nhớ Trang đó và không đăng nếu Facebook đang ở tài khoản khác.</div>
 <div id="vweb"></div><hr>
 <label class="row spread"><span class="colfill">Tự bấm nút Đăng<br><small>Tắt: VietClip tải video và điền sẵn nội dung, bạn xem lại rồi tự bấm Đăng.</small></span><input type="checkbox" id="vwebauto"></label>
 <div class="notice">Các trang có thể đổi giao diện hoặc hạn chế tài khoản đăng tự động. Nên đăng thử vài video với mục này tắt trước.</div></div>
