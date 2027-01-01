@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'VietClip'
 def filespec(t):
     return {'video':'*.mp4 *.mov *.webm *.mkv *.avi *.m4v','music':'*.mp3 *.wav *.m4a *.aac *.ogg *.flac',
-            'srt':'*.srt','config':'*.json'}[t]
+            'srt':'*.srt','config':'*.json','image':'*.jpg *.png'}[t]
 
 class Desktop:
     def __init__(self,r,folder=DATA):
@@ -27,6 +27,13 @@ class Desktop:
                 self.samples[name]=self.register(path,'music')['id']
         self.token=secrets.token_urlsafe(32)
         self.stock=self.register(app.MUSIC,'music') if app.MUSIC.is_file() else None
+        self.prefs_file=folder/'studio3.json'
+        try:self.prefs=json.loads(self.prefs_file.read_text('utf8'))
+        except (OSError,ValueError):self.prefs={}
+        self.song=None
+        try:
+            if self.prefs.get('song'):self.song=dict(self.register(self.prefs['song'],'music'),name=self.prefs.get('songname') or 'Nhạc nền')
+        except ValueError:pass
         self.mine=None
         self.download=None
         self.analysis={}
@@ -53,7 +60,27 @@ class Desktop:
             if origin:
                 title=path.parent/'caption.txt'
                 if title.exists():result['name']=title.read_text('utf8')[:120] or path.name
+                cover=app.douyin_profile.kept_cover(path.parent)
+                if cover:result['cover']=self.register(cover,'image')['id']
         return result
+
+    def remember(self,d):
+        """Keep the export choices, so new links and the next start use them again."""
+        kept={k:d[k] for k in ('mode','voice','quality','parts','orient','show','subs','clean','hide','deep','strip','loop',
+            'size','pos','volume','gain','dub','theme') if isinstance(d.get(k),(str,int,float,bool))}
+        if kept.get('mode') not in ('translate','raw'):kept['mode']='translate'
+        if d.get('music') in self.assets:kept.update(song=str(self.assets[d['music']][0]),songname=str(d.get('songname') or '')[:120])
+        self.song=dict(id=d['music'],name=kept['songname']) if 'song' in kept else None
+        export_queue.studio.write(self.prefs_file,kept)
+        self.prefs=kept
+
+    def saved(self):
+        """The remembered choices as an export configuration, or None."""
+        p=self.prefs
+        try:
+            song=self.register(p['song'],'music')['id'] if p.get('song') and Path(p['song']).is_file() else None
+            return self.options(dict(p,music=song,cues=[],title='',notes=''))
+        except (KeyError,ValueError,TypeError):return None
 
     def select(self,kind):
         w=app.tk.Toplevel(self.r)
@@ -64,7 +91,7 @@ class Desktop:
 
     def options(self,d):
         q=int(d['quality']);parts=int(d['parts'])
-        if q not in (720,1080,2160) or parts not in (1,2,3):raise ValueError('Kiểm tra cấu hình xuất.')
+        if q not in (720,1080,2160) or parts not in (1,2,3) or d.get('orient','doc') not in ('doc','ngang','goc'):raise ValueError('Kiểm tra cấu hình xuất.')
         song=None
         if d.get('music'):
             song,kind,_=self.assets[d['music']]
@@ -75,7 +102,7 @@ class Desktop:
         if mode not in ('raw','srt','translate'):raise ValueError('Sai chế độ')
         for a,b,t in cues:
             if not 0<=a<b<86400 or not isinstance(t,str):raise ValueError('Sai mốc SRT')
-        settings=dict(quality=q,parts=parts,raw=mode=='raw',cues=cues,studio=True,notes=str(d.get('notes') or '')[:1500],
+        settings=dict(quality=q,parts=parts,raw=mode=='raw',cues=cues,studio=True,orient=d.get('orient','doc'),notes=str(d.get('notes') or '')[:1500],
             loop=bool(d['loop']),subs=bool(d['subs']),pos=max(5,min(40,int(d['pos']))),
             size=max(7,min(20,round(int(d['size'])*.77))))
         voice=d['voice'] if mode!='raw' else 'Giữ tiếng nhân vật'
@@ -93,14 +120,14 @@ class Desktop:
             data=self.channels.summary()
             return dict(exports=self.planner.summary(),
                 posts=[dict(id=j['uid'],title=j['title'],channel=j['dest'],at=planner.show(j['at']),state=j['state']) for j in data['schedule']],
-                channels=[dict(target=a['platform']+':'+a['id'],name=('YouTube' if a['platform']=='yt' else 'Facebook Reels')+' · '+a['name']) for a in data['accounts']])
+                channels=[dict(target=a['platform']+':'+a['id'],name={'yt':'YouTube','fb':'Facebook Reels'}.get(a['platform'],'Trình duyệt')+' · '+a['name']) for a in data['accounts']])
         if action=='post':
             targets,title,desc=args.get('targets'),args.get('title'),args.get('description') or ''
             if not isinstance(targets,list) or not all(isinstance(t,str) and ':' in t for t in targets):raise ValueError('Chọn kênh từ danh sách lịch.')
             if not isinstance(title,str) or not isinstance(desc,str):raise ValueError('Cần tiêu đề và mô tả dạng chữ.')
             privacy=args.get('privacy') or 'private'
-            if privacy!='public' and any(t.startswith('fb:') for t in targets):
-                raise ValueError('Facebook luôn đăng công khai. Hỏi người dùng rồi chọn privacy là public.')
+            if privacy!='public' and any(t.startswith('fb:') or t in ('web:fb','web:tt') for t in targets):
+                raise ValueError('Facebook và TikTok luôn đăng công khai. Hỏi người dùng rồi chọn privacy là public.')
             count=self.channels.book(self.edit('files',args.get('id')),dict(targets=targets,title=title,desc=desc,
                 at=planner.moment(args.get('at')),gap=args.get('gap') or 60,privacy=privacy,kids=args.get('kids') is True,synthetic=True))
             return dict(posts=count)
@@ -127,10 +154,11 @@ class Desktop:
                 auto=self.auto.exists(),tasks=self.planner.summary(),
                 mine=personal.PROFILE.exists(),stock=self.stock,performance=self.r.performance['state'](),
                 clients=[dict(id=i['name'],state=i['state'],saved=bool(i.get('saved')),publish=bool(i.get('publish'))) for i in api.access.clients.values()],
-                download=self.download)
+                download=self.download,prefs=self.prefs,song=self.song)
             if d.get('history'):
                 state['history']=api.access.connect().execute('SELECT stamp,client,action,result FROM events ORDER BY id DESC LIMIT 1000').fetchall()
             return state
+        if cmd=='prefs':return self.remember(d)
         if cmd=='analyze':
             key=d['source']
             src,kind,origin=self.assets[key]
@@ -170,6 +198,7 @@ class Desktop:
                     base=self.folder/'sources'/secrets.token_hex(8)
                     base.mkdir(parents=True)
                     path=app.source(link,base)
+                    app.douyin_profile.keep_cover(base)
                     self.download=dict(asset=self.register(path,'video',link))
                 except Exception as exc:self.download=dict(error=str(exc)[:230])
             threading.Thread(target=get,daemon=True).start()
@@ -198,7 +227,7 @@ class Desktop:
             w.attributes('-topmost',True)
             try:return self.edit('folder',w)
             finally:w.destroy()
-        if cmd in ('legacy','pause','cancel','show','start','open'):return self.edit(cmd,d.get('value'))
+        if cmd in ('legacy','pause','cancel','show','start','open','openfolder'):return self.edit(cmd,d.get('value'))
         if cmd in ('rename','remove'):return self.edit(cmd,d)
         if cmd=='performance':return self.r.performance['choose'](d['mode'])
         if cmd=='myvoice':
@@ -222,6 +251,17 @@ class Desktop:
             app.ff(ROOT,'-ss',str(max(0,float(d['time']))),'-i',str(path),'-frames:v','1','-update','1',dest)
             if not Path(dest).is_file():raise ValueError('Hãy chọn khung hình trước điểm cuối.')
             return dest
+        if cmd=='savecover':
+            path,kind,_=self.assets[d['cover']]
+            if kind!='image':raise ValueError('Video này không có ảnh bìa gốc.')
+            w=app.tk.Toplevel(self.r)
+            w.withdraw()
+            w.attributes('-topmost',True)
+            try:dest=filedialog.asksaveasfilename(parent=w,initialfile='Anh bia goc'+path.suffix,defaultextension=path.suffix,filetypes=[('Ảnh','*'+path.suffix)])
+            finally:w.destroy()
+            if not dest:return
+            shutil.copyfile(path,dest)
+            return dest
         if cmd=='ai':
             if d['on']!=bool(api.server):self.r.vietclip_panel.toggle()
             return
@@ -234,6 +274,11 @@ class Desktop:
             for k,i in api.access.clients.items():
                 if i['name']==d['id']:api.access.revoke(k);return
             raise ValueError('Kết nối này không còn hoạt động.')
+        if cmd=='webauto':return self.channels.web_auto(d['on'])
+        if cmd=='webdone':return self.channels.web.finish_sign_in()
+        if cmd in ('weblogin','weblogout'):
+            if d['site'] not in channels3.webpost.SITES:raise ValueError('Sai nền tảng')
+            return self.channels.web_sign_in(d['site']) if cmd=='weblogin' else self.channels.web_sign_out(d['site'])
         if cmd in ('setup','link','unlink'):
             p=d['platform']
             if p not in ('fb','yt'):raise ValueError('Sai nền tảng')

@@ -80,15 +80,10 @@ def scan(raw,stop,notify):
 def metadata(d,title,urls,referer='https://www.douyin.com/'):
     (d/'original.json').write_text(json.dumps([title,urls,referer],ensure_ascii=False),encoding='utf8')
 
-def originals(d,out,log):
+def fetch_cover(urls,referer):
+    """Original cover as (bytes, 'jpg' or 'png'), or None. Posting sites refuse WebP and AVIF."""
     import requests,io
     from PIL import Image
-    path=d/'original.json'
-    if not path.exists():return
-    title,urls,referer=json.loads(path.read_text(encoding='utf8'))
-    (out/'Ten goc.txt').write_text(title or '',encoding='utf8')
-    errors=[]
-    if not title:errors.append('Bài đăng không có tiêu đề gốc.')
     for url in dict.fromkeys(urls):
         if not url or not url.startswith(('https://','http://')):continue
         try:
@@ -99,11 +94,36 @@ def originals(d,out,log):
                     data.extend(block)
                     if len(data)>25000000:raise ValueError('Ảnh quá lớn')
             with Image.open(io.BytesIO(data)) as im:
-                ext={'JPEG':'jpg','PNG':'png','WEBP':'webp','GIF':'gif','AVIF':'avif'}[im.format]
-                im.verify()
-            (out/('Thumbnail goc.'+ext)).write_bytes(data)
-            break
+                ext={'JPEG':'jpg','PNG':'png'}.get(im.format)
+                if ext:im.verify()
+                else:
+                    made=io.BytesIO()
+                    im.convert('RGB').save(made,'JPEG',quality=95)
+                    data,ext=made.getvalue(),'jpg'
+            return bytes(data),ext
         except (OSError,ValueError,KeyError,SyntaxError,requests.RequestException):continue
+
+def keep_cover(d):
+    """Save the cover next to a downloaded video: its link stops working after a while."""
+    path=d/'original.json'
+    if not path.exists():return
+    _,urls,referer=json.loads(path.read_text(encoding='utf8'))
+    found=fetch_cover(urls,referer)
+    if found:(d/('cover_goc.'+found[1])).write_bytes(found[0])
+
+def kept_cover(d):
+    return next((p for p in sorted(Path(d).glob('cover_goc.*')) if p.suffix in ('.jpg','.png')),None)
+
+def originals(d,out,log):
+    path=d/'original.json'
+    if not path.exists():return
+    title,urls,referer=json.loads(path.read_text(encoding='utf8'))
+    (out/'Ten goc.txt').write_text(title or '',encoding='utf8')
+    errors=[]
+    if not title:errors.append('Bài đăng không có tiêu đề gốc.')
+    kept=kept_cover(d)
+    found=(kept.read_bytes(),kept.suffix[1:]) if kept else fetch_cover(urls,referer)
+    if found:(out/('Thumbnail goc.'+found[1])).write_bytes(found[0])
     else:errors.append('Không tải được ảnh bìa gốc từ nguồn.')
     if errors:
         log(' • '.join(errors))

@@ -83,6 +83,51 @@ def stamp(t):
     m,r=divmod(r,60000)
     return f'{h:02}:{m:02}:{r//1000:02},{r%1000:03}'
 
+# Same gender, on this computer: used when the online voice service cannot be reached.
+SPARE={'vi-VN-NamMinhNeural':'Minh Quân','vi-VN-HoaiMyNeural':'Mai Anh'}
+
+def online(t,d,voice):
+    if voice=='google':
+        import requests
+        with (d/'line.mp3').open('wb') as audiofile:
+            for piece in textwrap.wrap(t,180):
+                reply=requests.get('https://translate.google.com/translate_tts',params=dict(ie='UTF-8',client='tw-ob',tl='vi',q=piece),timeout=15)
+                reply.raise_for_status()
+                audiofile.write(reply.content)
+    else:
+        import edge_tts
+        async def save(family):
+            import aiohttp
+            async with aiohttp.TCPConnector(family=family) as link:
+                await asyncio.wait_for(edge_tts.Communicate(t,voice,connector=link).save(str(d/'line.mp3')),12)
+        # Some providers reset most IPv6 connections to this service, so IPv4 goes first.
+        import socket
+        try:asyncio.run(save(socket.AF_INET))
+        except TimeoutError:raise
+        except Exception:asyncio.run(save(socket.AF_UNSPEC))
+
+def speak(t,d,voice,profile=None,waits=(1,2,4),local=False):
+    """Write one spoken line. Returns the file and whether an offline voice had to step in."""
+    if voice in speaker.PROFILES:speaker.narrate(t,d/'line.wav',voice)
+    elif voice=='personal':personal.render(t,d/'line.wav',profile)
+    elif voice=='piper':speaker.offline(t,d/'line.wav')
+    else:
+        for wait in () if local else (*waits,0):
+            try:
+                online(t,d,voice)
+                return 'line.mp3',False
+            except TimeoutError:break
+            except Exception:time.sleep(wait)
+        try:
+            if voice in SPARE:speaker.narrate(t,d/'line.wav',SPARE[voice])
+            else:speaker.offline(t,d/'line.wav')
+        except Exception:raise RuntimeError('Không kết nối được dịch vụ giọng đọc và giọng trên máy cũng lỗi. Kiểm tra mạng rồi xuất lại.')
+        return 'line.wav',True
+    return 'line.wav',False
+
+def flat_output(settings,wide):
+    return settings.get('orient')=='ngang' or (settings.get('orient')=='goc' and wide)
+
 def export(src,d,out,rows,voice,gain,log,clean=True,boxes=None,dub=1,music=None,level=0,strip_music=True,overlay_title=None,settings=None):
     settings=settings or {}
     meta=next(imageio_ffmpeg.read_frames(str(src)))
@@ -103,6 +148,9 @@ def export(src,d,out,rows,voice,gain,log,clean=True,boxes=None,dub=1,music=None,
     title=textwrap.shorten(caption.read_text(encoding='utf8') if caption.exists() else full,width=56,placeholder='…')
     from captions import post
     post(out,title,rows)
+    # 'ngang' and 'doc' are the person's choice, 'goc' follows the original video.
+    flat=flat_output(settings,wide)
+    settings={**settings,'flat':flat}
     mask=','.join(filter(None,[mask,hide_subs(meta['size'],boxes)]))
     if voice and dub:
         omni=voice in omni_engine.VOICES.values()
@@ -112,39 +160,23 @@ def export(src,d,out,rows,voice,gain,log,clean=True,boxes=None,dub=1,music=None,
         profile=personal.load() if voice=="personal" else None
         from editorial import casting
         cast=casting(d,rows,out,log) if voice=='auto_cast' else None
-        import edge_tts
-        rushed=[]
+        rushed,spare,slow=[],[],0
         with (d/'voice.raw').open('wb') as f:
             for i,(a,b,t) in enumerate(spoken):
                 if cast:voice=cast[i]
                 log(f'Lồng tiếng {i+1}/{len(rows)}')
-                for attempt in range(3):
-                    try:
-                        if omni:break
-                        if voice in speaker.PROFILES:
-                            speaker.narrate(t,d/'line.wav',voice)
-                        elif voice=='personal':
-                            personal.render(t,d/'line.wav',profile)
-                        elif voice=='piper':
-                            from speaker import offline
-                            offline(t,d/'line.wav')
-                        elif voice=='google':
-                            import requests
-                            with (d/'line.mp3').open('wb') as audiofile:
-                                for piece in textwrap.wrap(t,180):
-                                    reply=requests.get('https://translate.google.com/translate_tts',params=dict(ie='UTF-8',client='tw-ob',tl='vi',q=piece),timeout=15)
-                                    reply.raise_for_status()
-                                    audiofile.write(reply.content)
-                        else:
-                            asyncio.run(edge_tts.Communicate(t,voice).save(str(d/'line.mp3')))
-                        break
-                    except Exception:
-                        if voice=='personal' or voice in speaker.PROFILES:raise
-                        if attempt==2: raise RuntimeError('Lỗi giọng đọc. Thử Google • dự phòng hoặc Chỉ phụ đề.')
-                        time.sleep(2)
+                if not re.search(r'\w',t):continue
+                if omni:made=f'omni{i}.wav'
+                else:
+                    # A service that keeps failing or crawling must not hold up the whole video.
+                    local=len(spare)>=3 or slow>=4
+                    began=time.monotonic()
+                    made,swapped=speak(t,d,voice,profile,local=local)
+                    if made.endswith('.mp3') and time.monotonic()-began>6:slow+=1
+                    if swapped:spare.append(f'{stamp(a)[:8]}  {t}')
                 trim='silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.03'
                 def pcm(speed,cut=f'{trim},areverse,{trim},areverse,'):
-                    return ff(d,'-i',f'omni{i}.wav' if omni else 'line.wav' if voice in ('piper','personal') or voice in speaker.PROFILES else 'line.mp3','-af',f'{cut}atempo={speed}','-ac','1','-ar','24000','-f','s16le','-')
+                    return ff(d,'-i',made,'-af',f'{cut}atempo={speed}','-ac','1','-ar','24000','-f','s16le','-')
                 data=pcm(1)
                 if not data:data=pcm(1,'')
                 limit=2*round((b-a)*24000)
@@ -154,9 +186,12 @@ def export(src,d,out,rows,voice,gain,log,clean=True,boxes=None,dub=1,music=None,
                     data=pcm(speed) or data
                 f.seek(2*round(a*24000))
                 f.write(data[:limit])
+            if not f.tell():f.write(bytes(4800))
     if voice and dub and rushed:
         log(f'Lồng tiếng xong • {len(rushed)} câu phải đọc nhanh, xem Cau doc nhanh.txt')
         (out/'Cau doc nhanh.txt').write_text('Nên rút gọn các câu này để giọng đọc tự nhiên hơn.\n\n'+'\n'.join(rushed),encoding='utf-8-sig')
+    if voice and dub and spare:
+        (out/'Cau doi giong.txt').write_text('Dịch vụ giọng đọc trực tuyến mất kết nối hoặc quá chậm nên các câu này dùng giọng có sẵn trên máy.\n\n'+'\n'.join(spare),encoding='utf-8-sig')
     cleaned=None
     if strip_music and music and level and gain and meta.get('audio_codec'):
         from separation import separate
@@ -182,6 +217,8 @@ def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_mus
             src=Path(settings['cached'])
             for key in ['original.json','video_id.txt','caption.txt']:
                 if (src.parent/key).is_file():shutil.copyfile(src.parent/key,d/key)
+            kept=douyin_profile.kept_cover(src.parent)
+            if kept:shutil.copyfile(kept,d/kept.name)
         else:src=source(s,d)
         from captions import scan,pacing
         from accelerate_video import transcribe
@@ -190,7 +227,8 @@ def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_mus
         duration=meta['duration']
         review=checked(d,duration)
         if settings.get('raw') or settings.get('cues'):
-            headline=settings.get('name') or src.stem
+            caption=d/'caption.txt'
+            headline=settings.get('name') or (caption.read_text(encoding='utf8').strip() if caption.exists() else '') or src.stem
             rows=[(a,min(b,duration),t) for a,b,t in settings.get('cues',[]) if a<duration and b>a and t.strip()]
             audit,boxes=[],settings.get('preview_boxes')
             if not rows and not settings.get('raw'):raise ValueError('Phụ đề nằm ngoài video')
@@ -236,7 +274,8 @@ def process(s,v,g,log,clean=True,hide=True,dub=1,music=MUSIC,level=.12,strip_mus
         export(src,d,out,rows,voices[v],g,log,clean,boxes,dub,music,level,strip_music,overlay_title,settings)
         from editorial import cover
         log('Ảnh bìa • chọn khung hình')
-        cover(out/'Viet.mp4',headline if overlay_title is None else overlay_title,meta['size'][0]>meta['size'][1],d,ff)
+        wide=meta['size'][0]>meta['size'][1]
+        cover(out/'Viet.mp4',headline if overlay_title is None else overlay_title,wide,d,ff,flat_output(settings,wide))
         return out
 
 def main(desktop=False):

@@ -129,11 +129,27 @@ def test(root):
                 wait_until("document.querySelector('#vframeinfo').textContent.length>0")
                 page.click('[data-go=output]')
                 pick_music()
+                page.click('[data-o=ngang]')
+                assert '16:9' in page.inner_text('#vres') and page.evaluate("player.parentElement.classList.contains('flat')")
                 page.click('[data-q="720"]')
                 page.click('[data-p="3"]')
                 page.click('#vstart')
                 wait_until("document.querySelector('#vjobs').innerText.includes('Đã xuất') || document.querySelector('#vjobs').innerText.includes('Lỗi')",timeout=40000)
                 print(page.locator('#vjobs').inner_text()[:300])
+                made=next((d/'out').rglob('* - 01.mp4'))
+                assert next(app.imageio_ffmpeg.read_frames(str(made)))['size']==(1280,720)
+                opened=[]
+                real_edit=ui.edit
+                ui.edit=lambda a,v=None:opened.append(a) if a in ('open','show','openfolder') else real_edit(a,v)
+                assert 'Đã xuất xong' in page.inner_text('#vfinished') and str(d/'out') in page.inner_text('#vfinished')
+                for b in ('openvideo','openplace','openfolder'):page.click('#v'+b)
+                page.wait_for_timeout(300);assert opened==['open','show','openfolder'],opened
+                page.click('#vdismiss');page.evaluate('poll()');page.wait_for_timeout(300)
+                assert not page.locator('#vfinished').is_visible()
+                page.evaluate("jobs=>{ended=null;seen.set('e','Đang xuất');const s=state;state={...s,jobs:[{uid:'e',name:'Hỏng',state:'Lỗi',error:'Mất mạng'},...s.jobs]};drawEnd();state=s}")
+                assert 'Mất mạng' in page.inner_text('#vfinished') and page.locator('#vtryagain').is_visible() and not page.locator('#vopenvideo').is_visible()
+                page.evaluate('ended=null;drawEnd()')
+                ui.edit=real_edit
                 page.locator('#vjobs button').last.click()
                 wait_until("document.querySelectorAll('#vplan .item').length===3")
                 subs=next((d/'out').rglob('Full.srt')).read_text(encoding='utf8')
@@ -160,6 +176,35 @@ def test(root):
                 page.locator('#vjobs .item').first.get_by_text('Bỏ khỏi danh sách').click()
                 wait_until("!el('jobs').innerText.includes('Tên mới')")
                 assert len(list((d/'out').rglob('*.mp4')))>=3
+                # Choices come back after a restart, and a new link keeps them
+                page.evaluate("go('style')")
+                name=list(app.omni_engine.VOICES)[1]
+                page.evaluate("el('mode').value='translate';el('mode').oninput()")
+                page.select_option('#vvoice',name)
+                page.evaluate("el('clean').checked=true;el('size').value=17;el('pos').value=22;el('volume').value=31;update()")
+                page.wait_for_timeout(900)
+                saved=ui.saved()
+                assert saved[0][0]==name and saved[1][0] is True and saved[1][3].endswith('.m4a') and saved[1][4]==.31,saved
+                assert {k:saved[1][8][k] for k in ('quality','parts','orient','pos','raw')}==dict(quality=720,parts=3,orient='ngang',pos=22,raw=False)
+                page.reload()
+                wait_until("prefs && el('voice').value===%r"%name)
+                got=page.evaluate("({...settings(),song:song?.name})")
+                assert (got['quality'],got['parts'],got['orient'],got['size'],got['pos'],got['volume'],got['clean'],got['mode'],got['song'])==(720,3,'ngang',17,22,31,True,'translate','song.wav'),got
+                folder=d/'sources'/'x';folder.mkdir(parents=True)
+                (folder/'shared.mp4').write_bytes((d/'input.mp4').read_bytes());(folder/'caption.txt').write_text('Link',encoding='utf8')
+                app.ff(folder,'-f','lavfi','-i','color=red:s=90x160','-frames:v','1','cover_goc.jpg')
+                ui.download=dict(asset=ui.register(folder/'shared.mp4','video','https://www.douyin.com/video/7706480529931905508'))
+                wait_until("source?.cover && el('coverimg').naturalWidth===90")
+                got=page.evaluate('settings()')
+                assert (got['voice'],got['orient'],got['mode'],got['clean'],got['size'])==(name,'ngang','translate',True,17),got
+                with patch.object(desktop3.filedialog,'asksaveasfilename',return_value=str(d/'bia.jpg')):
+                    page.evaluate("go('output')");page.click('#vsavecover2');page.wait_for_timeout(500)
+                assert (d/'bia.jpg').read_bytes()==(folder/'cover_goc.jpg').read_bytes()
+                page.evaluate("go('queue')")
+                page.fill('#vurl','https://www.douyin.com/video/7706480529931905511');page.click('#vadd')
+                wait_until("state.jobs[0].state==='Chờ'")
+                job=desktop3.export_queue.studio.read(app.OUT.parent/'library.json')[-1]
+                assert job['config'][0][0]==name and job['config'][1][8]['orient']=='ngang' and job['config'][1][3],job
                 assert not errors,errors
                 browser.close()
                 print('GUI + 3 outputs + schedule selection OK')

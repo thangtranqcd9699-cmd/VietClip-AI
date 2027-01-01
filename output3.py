@@ -7,8 +7,8 @@ def filters(graph, settings):
     if width not in (720,1080,2160):raise ValueError('Độ phân giải không hợp lệ')
     def scale(match):
         a,b=map(int,match.groups())
-        if a!=1080:return match[0]
-        return f'scale={width}:{round(b*width/1080/2)*2}'
+        if a!=(1920 if settings.get('flat') else 1080):return match[0]
+        return f'scale={round(a*width/1080/2)*2}:{round(b*width/1080/2)*2}'
     graph=re.sub(r'scale=(\d+):(\d+)',scale,graph)
     return graph.replace('(H-h)/2-36',f'(H-h)/2-{width//30}')
 

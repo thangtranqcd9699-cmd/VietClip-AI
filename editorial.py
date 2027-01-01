@@ -67,11 +67,12 @@ def casting(d,rows,out,log):
     (out/'Phan vai.json').write_text(json.dumps(labels,ensure_ascii=False,indent=2),encoding='utf8')
     return ['vi-VN-NamMinhNeural' if x[3]=='M' else 'vi-VN-HoaiMyNeural' for x in labels]
 
-def cover(video,title,wide,d,ff):
+def cover(video,title,wide,d,ff,flat=False):
     import textwrap
     (d/'cover.txt').write_text(textwrap.fill(title[:62],19),encoding='utf8')
     vf='fps=2,scale=540:960,thumbnail=10,scale=1080:1920'
-    if not wide and title:
+    if flat:vf='fps=2,scale=960:540,thumbnail=10,scale=1920:1080'
+    elif not wide and title:
         vf+=",drawtext=fontfile='arialbd.ttf':textfile=cover.txt:expansion=none:fontcolor=yellow:fontsize=76:borderw=6:bordercolor=black:x=(w-tw)/2:y=130"
     try:
         if not wide:

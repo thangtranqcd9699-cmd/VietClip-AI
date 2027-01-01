@@ -42,6 +42,23 @@ with tempfile.TemporaryDirectory() as tmp,patch.object(c,'protect',lambda data,e
         assert mock.call_count==1 and j['state']=='OK'
     channels.unlink('fb')
     assert 'example' not in str(channels.summary())
+    # Browser sign-in: linked per site, posts go through the browser, signing out cancels what waits
+    def settle():
+        end=time.monotonic()+5
+        while channels.login or channels.busy:
+            assert time.monotonic()<end;time.sleep(.02)
+    with patch.object(channels.web,'sign_in',return_value=False):channels.web_sign_in('tt');settle()
+    assert not channels.data['accounts']['web'] and 'Chưa thấy' in channels.note
+    with patch.object(channels.web,'sign_in',return_value=True):
+        for site in ('tt','yt'):channels.web_sign_in(site);settle()
+    assert [w['linked'] for w in channels.summary()['web']]==[True,True,False]
+    assert channels.book(files[:1],{**opts,'targets':['web:tt','web:yt']})==2
+    mine=[j for j in channels.data['jobs'] if j['platform']=='web']
+    due=next(j for j in mine if j['account']=='tt');due['at']=int(time.time())-1
+    with patch.object(channels.web,'publish',return_value='Đã gửi') as sent:channels.tick();settle()
+    assert due['state']=='Đã gửi' and sent.call_args.args[0] is due and sent.call_args.args[2] is False
+    with patch.object(channels.web,'sign_out'):channels.web_sign_out('yt');settle()
+    assert next(j for j in mine if j['account']=='yt')['state']=='Đã hủy' and not channels.summary()['web'][0]['linked']
     # Two channels at the same time: a slow first upload must not drop the second one.
     import threading
     def scenario(finish):

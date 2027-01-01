@@ -152,6 +152,17 @@ body:has(.light){background:#f2f3f8}
 #vcstudio .cue small{display:block;font-size:13px;padding:2px 6px 0}
 #vcstudio .cue textarea{display:block;padding:2px 5px;border:1px solid transparent;background:transparent;resize:none;field-sizing:content;font-size:15px;line-height:1.45}
 #vcstudio .cue textarea:is(:hover,:focus){background:var(--in);border-color:var(--line)}
+#vcstudio #vfinished{padding:14px 16px;margin-bottom:14px;border-radius:12px;border:1px solid #2f8f6d;background:color-mix(in srgb,#2f8f6d 20%,var(--pane));overflow-wrap:anywhere}
+#vcstudio #vfinished.bad{border-color:#c34a58;background:color-mix(in srgb,#c34a58 20%,var(--pane))}
+#vcstudio .screen.flat{aspect-ratio:16/9;width:100%}
+#vcstudio .screen.flat .headline{top:4%;font-size:13px}
+#vcstudio #vcoverimg{height:52px;max-width:92px;border-radius:6px;object-fit:cover}
+#vcstudio #vorigimg{display:block;max-width:100%;max-height:340px;margin:10px auto 0;border-radius:8px}
+#vcstudio #vorient{margin-bottom:10px}
+#vcstudio .brand.tt{background:#14151a;border:1px solid var(--line)}
+#vcstudio progress{width:100%;height:8px;margin-top:10px;accent-color:var(--vio)}
+#vcstudio .failed{color:#ff9aa5}
+#vcstudio.light .failed{color:#a3202f}
 #vcstudio .warn{display:inline-block;margin:3px 6px 0;padding:1px 8px;border-radius:6px;font-size:12px;background:#5a4312;color:#ffd98a}
 #vcstudio.light .area :is(.mini,.soft){border:1px solid var(--line)}
 #vcstudio.light .warn{background:#ffeec2;color:#6b4a00}
@@ -177,6 +188,7 @@ body:has(.light){background:#f2f3f8}
 <button data-nav="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg> Cài đặt</button>
 </nav>
 <div class="area"><div id="vnotice" hidden role="status"></div>
+<div id="vfinished" class="row" hidden role="status"><div class="colfill"><b id="vfinishedtitle"></b><div id="vfinishedtext"></div></div><button id="vopenvideo" class="primary">▶ Mở video</button><button id="vopenplace" class="soft">Mở thư mục</button><button id="vtryagain" class="primary">Xuất lại</button><button id="vdismiss" class="mini" aria-label="Đóng thông báo">Đóng</button></div>
 <div class="tabs row" data-group="make"><button data-go="edit">1. Lời thoại</button><button data-go="style">2. Giọng và chữ</button><button data-go="output">3. Xuất</button><button class="primary push" id="vnextstep"></button></div>
 <div class="tabs row" data-group="settings"><button data-go="accounts">Tài khoản</button><button data-go="ai">Quản lý AI</button><button data-go="history">Lịch sử lệnh</button><button data-go="system">Máy và công cụ</button></div>
 <div class="row sourcebar" id="vsourcebar"><button class="primary" id="vpick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>Chọn video</button><input type="text" id="vlink" placeholder="Link Douyin hoặc Bilibili"><button id="vload" class="mini">Tải video</button><button id="vprofile" class="mini">Quét trang</button></div>
@@ -186,6 +198,7 @@ body:has(.light){background:#f2f3f8}
 <div class="section">
 <div class="box">
 <h3 class="row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>Chất lượng video</h3>
+<div class="tiles" id="vorient"><button data-o="doc"><b>Dọc 9:16</b><small>Reels, Shorts, TikTok</small></button><button data-o="ngang"><b>Ngang 16:9</b><small>YouTube, TV</small></button><button data-o="goc"><b>Theo video gốc</b><small id="vorienthint">Tự chọn</small></button></div>
 <div class="tiles" id="vquality"><button data-q="720"><b>720p</b><small>HD</small></button><button data-q="1080"><b>1080p</b><small>Full HD</small></button><button data-q="2160"><b>4K</b><small>Ultra HD</small></button></div>
 <div class="notice" id="vres"></div>
 <hr>
@@ -210,6 +223,7 @@ body:has(.light){background:#f2f3f8}
 <div class="row"><video id="vposter" muted class="coverdemo"></video><div class="colfill"><small>TỆP NGUỒN</small><h3 id="vproject">Chưa có video</h3><div class="notice" id="vsummary"></div></div></div>
 <hr><div class="row spread"><h3>Tệp đầu ra</h3><span id="vcount" class="tag"></span></div>
 <div id="vfiles"></div>
+<div id="vcoverrow" class="item" hidden><img id="vcoverimg" alt=""><div class="colfill"><b>Ảnh bìa gốc</b><div class="muted">Lưu kèm trong thư mục xuất</div></div><button class="mini" id="vsavecover2">Lưu riêng</button></div>
 <div class="notice" id="voutputfolder"></div><button class="mini" id="vfolder">Chọn nơi lưu</button><button class="primary full" id="vstart"></button>
 <button class="full mini" data-open="cover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>Chọn ảnh bìa & viết mô tả</button>
 </div>
@@ -224,6 +238,7 @@ body:has(.light){background:#f2f3f8}
 <label class="field"><span class="row spread">Khung hình<span class="time" id="vstamp">00:00</span></span><input type="range" id="vmoment" value="0" min="0" step="0.1" disabled></label>
 <button id="vsnap" disabled class="full primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Tải khung hình gốc</button>
 <div class="notice" id="vframeinfo" aria-live="polite"></div>
+<div id="vorig" hidden><hr><div class="row spread"><h3>Ảnh bìa gốc của video</h3><button class="mini" id="vsavecover">Lưu ảnh</button></div><img id="vorigimg" alt="Ảnh bìa gốc"></div>
 <img id="vpng" alt="Khung hình gốc đã trích" hidden style="width:100%;margin-top:10px;border-radius:8px">
 </div>
 <div class="box">
@@ -237,10 +252,14 @@ body:has(.light){background:#f2f3f8}
 <button class="mini" data-copy="desc">Sao chép mô tả</button>
 <div class="notice" id="vcopied" aria-live="polite"></div>
 </div></div></section>
-<section id="vaccounts" class="page" hidden><div class="row spread"><h2>Tài khoản liên kết</h2><span class="tag">OAuth · Trên máy</span></div>
-<div class="box" id="vconnections"></div>
-<p id="vnote" class="notify"></p>
-<div class="notice">Google dùng tệp JSON OAuth loại Desktop. Meta dùng JSON có app_id và app_secret, địa chỉ chuyển hướng http://localhost:48961/callback. Thông tin liên kết được mã hóa theo tài khoản Windows.</div>
+<section id="vaccounts" class="page" hidden><h2>Tài khoản đăng video</h2>
+<p id="vnote" class="notify" role="status"></p>
+<div class="box"><h3>Đăng nhập bằng trình duyệt</h3><div class="notice">Mở một cửa sổ trình duyệt riêng để bạn tự đăng nhập. VietClip không thấy mật khẩu, phiên đăng nhập chỉ lưu trên máy này.</div>
+<div id="vweb"></div><hr>
+<label class="row spread"><span class="colfill">Tự bấm nút Đăng<br><small>Tắt: VietClip tải video và điền sẵn nội dung, bạn xem lại rồi tự bấm Đăng.</small></span><input type="checkbox" id="vwebauto"></label>
+<div class="notice">Các trang có thể đổi giao diện hoặc hạn chế tài khoản đăng tự động. Nên đăng thử vài video với mục này tắt trước.</div></div>
+<div class="box"><h3>Liên kết bằng API (nâng cao)</h3><div id="vconnections"></div>
+<div class="notice">Google dùng tệp JSON OAuth loại Desktop. Meta dùng JSON có app_id và app_secret, địa chỉ chuyển hướng http://localhost:48961/callback. Thông tin liên kết được mã hóa theo tài khoản Windows.</div></div>
 <div class="box"><h3>Tự đăng bằng tay</h3><div class="field row"><a class="mini" href="https://www.tiktok.com/upload" target="_blank" rel="noreferrer">TikTok</a><a class="mini" href="https://www.facebook.com/reels/create/" target="_blank" rel="noreferrer">Facebook Reels</a><a class="mini" href="https://studio.youtube.com/" target="_blank" rel="noreferrer">YouTube Studio</a></div></div>
 <button data-open="schedule" class="primary full">Mở lịch đăng</button></section>
 <section id="vschedule" class="page" hidden><div class="row spread"><h2>Lịch đăng</h2><button class="mini" data-open="accounts">Quản lý tài khoản</button></div>
@@ -250,7 +269,7 @@ body:has(.light){background:#f2f3f8}
 <label class="field">Tiêu đề<input id="vposttitle" type="text" maxlength="80"></label>
 <label class="field">Mô tả<textarea id="vpostdesc" rows="4" maxlength="650"></textarea></label>
 <button class="mini full" data-open="cover">Gợi ý nội dung AI</button></div>
-<div class="box"><h3>Thời gian dự kiến</h3><div class="notify">Bắt đầu tải lên đúng giờ đã chọn. Giữ máy hoạt động, mở VietClip và giữ nguyên tệp. Facebook đăng công khai lên Fanpage.</div><div id="vplan"></div><button id="vbook" class="primary full">Đặt lịch đăng</button><div id="vresult" aria-live="polite" class="notice"></div><div id="vbooked"></div></div></div></section>
+<div class="box"><h3>Thời gian dự kiến</h3><div class="notify">Bắt đầu tải lên đúng giờ đã chọn. Giữ máy hoạt động, mở VietClip và giữ nguyên tệp. Facebook và TikTok đăng theo chế độ của tài khoản, thường là công khai. Với TikTok và Facebook, tự bật nhãn nội dung AI nếu cần.</div><div id="vplan"></div><button id="vbook" class="primary full">Đặt lịch đăng</button><button id="vpostnow" class="soft full">Đăng ngay</button><div id="vresult" aria-live="polite" class="notice"></div><div id="vbooked"></div></div></div></section>
 <section id="vedit" hidden>
 <div class="desk">
 <div class="box stage">
@@ -287,7 +306,7 @@ body:has(.light){background:#f2f3f8}
 </div>
 </div>
 </section>
-<section class="page" id="vqueue" hidden><h2>Thư viện và hàng chờ</h2><div class="box"><h3>Thêm video</h3><div class="field"><input id="vurl" type="text" placeholder="Một hoặc nhiều link, cách nhau bằng dấu cách" aria-label="Địa chỉ video"><button class="primary" id="vadd">Thêm vào hàng chờ</button></div><div id="vmsg" class="notice" aria-live="polite"></div></div><div class="row notify"><button id="vall" class="primary">Xuất hàng chờ</button><button id="vpause">Tạm dừng / Tiếp tục</button><button id="vcanceljob">Hủy video</button></div><div class="box" id="vjobs"></div></section>
+<section class="page" id="vqueue" hidden><div class="row spread"><h2>Thư viện và hàng chờ</h2><button class="soft" id="vopenfolder">Mở nơi lưu video</button></div><div class="box"><h3>Thêm video</h3><div class="field"><input id="vurl" type="text" placeholder="Một hoặc nhiều link, cách nhau bằng dấu cách" aria-label="Địa chỉ video"><button class="primary" id="vadd">Thêm vào hàng chờ</button></div><div id="vmsg" class="notice" aria-live="polite"></div><progress id="vrunbar" max="100" value="0" hidden aria-label="Tiến độ xuất"></progress></div><div class="row notify"><button id="vall" class="primary">Xuất hàng chờ</button><button id="vpause">Tạm dừng / Tiếp tục</button><button id="vcanceljob">Hủy video</button></div><div class="box" id="vjobs"></div></section>
 <section class="page" id="vvoices" hidden><div class="row spread"><h2>Kho giọng đọc</h2><button class="mini" data-open="style">Xong, quay lại</button></div><div class="box"><h3>Tiếng Việt</h3><div id="vchoices"></div><div class="notice">Lựa chọn áp dụng cho video đang chỉnh sửa.</div></div><div class="box"><div class="row spread"><h3>Giọng của tôi</h3><button class="mini" id="vmyvoice">Tạo giọng của tôi</button></div><div class="notice" id="vmine"></div></div></section>
 <section class="page" id="vai" hidden><div class="row spread"><h2>Quản lý AI</h2><label class="row">API trên máy<input type="checkbox" id="vapi"></label></div>
 

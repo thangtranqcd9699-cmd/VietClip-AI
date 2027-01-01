@@ -3,7 +3,7 @@ import os, sys, time, threading, secrets, base64, hashlib, json, re, webbrowser
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlencode, urlsplit, parse_qs
 from pathlib import Path
-import requests
+import requests,webpost
 ROOT=Path(__file__).resolve().parent
 META='https://graph.facebook.com/v23.0'
 TOKEN='https://oauth2.googleapis.com/token'
@@ -67,10 +67,14 @@ def auth(service,cfg):
         params=dict(fields='name,id,access_token',limit=100)).json()['data']
     return [dict(id=p['id'],name=p['name'],token=p['access_token']) for p in pages if p.get('access_token')]
 
-def publish(job,account,cfg):
+def unchanged(job):
     path=Path(job['path'])
     if (path.stat().st_size,path.stat().st_mtime_ns)!=(job['size'],job['modified']):
         raise ValueError('Video đã thay đổi sau khi đặt lịch. Hãy tạo lịch mới.')
+    return path
+
+def publish(job,account,cfg):
+    path=unchanged(job)
     title,desc=job['title'],job['desc']
     with path.open('rb') as file:
         if job['platform']=='yt':
@@ -98,6 +102,9 @@ def publish(job,account,cfg):
 class Channels:
     def __init__(self,folder):
         self.file=Path(folder)/'channels3.dat'
+        self.web=webpost.Web(folder)
+        self.signing=''
+        self.hints={}
         self.lock=threading.RLock()
         self.note=''
         self.login=False
@@ -116,9 +123,11 @@ class Channels:
 
     def summary(self):
         with self.lock:
-            return dict(note=self.note,login=self.login,configured=list(self.data['config']),
+            linked={a['id'] for a in self.data['accounts'].get('web',[])}
+            return dict(note=self.note,login=self.login,signing=self.signing,webauto=bool(self.data.get('webauto')),
+                web=[dict(id=k,name=v['name'],linked=k in linked) for k,v in webpost.SITES.items()],configured=list(self.data['config']),
                 accounts=[dict(platform=p,id=a['id'],name=a['name']) for p,items in self.data['accounts'].items() for a in items],
-                schedule=[{k:j[k] for k in ('uid','title','dest','at','state')} for j in self.data['jobs'][-100:][::-1]])
+                schedule=[dict({k:j[k] for k in ('uid','title','dest','at','state')},hint=self.hints.get(j['uid'],'')) for j in self.data['jobs'][-100:][::-1]])
 
     def setup(self,p,path):
         obj=json.loads(Path(path).read_text('utf-8-sig'))
@@ -149,6 +158,48 @@ class Channels:
                 self.note=str(exc) if type(exc) is ValueError else 'Không kết nối được. Kiểm tra OAuth, cổng callback và quyền.'
             finally:self.login=False
         threading.Thread(target=run,daemon=True).start()
+
+    def web_sign_in(self,site):
+        name=webpost.SITES[site]['name']
+        with self.lock:
+            if self.login or self.busy:raise ValueError('Hãy đợi tác vụ hiện tại hoàn tất.')
+            self.login,self.signing=True,site
+            self.note=f'Đăng nhập {name} trong cửa sổ vừa mở, rồi bấm Tôi đã đăng nhập xong.'
+        def run():
+            try:
+                ok=self.web.sign_in(site)
+                with self.lock:
+                    accounts=[a for a in self.data['accounts'].get('web',[]) if a['id']!=site]
+                    if ok:accounts.append(dict(id=site,name=name))
+                    self.data['accounts']['web']=accounts
+                    self.save()
+                self.note=f'Đã đăng nhập {name}.' if ok else f'Chưa thấy đăng nhập {name}. Thử lại và đợi trang chính hiện ra rồi mới bấm xong.'
+            except Exception as exc:
+                self.note=str(exc) if type(exc) is ValueError else 'Không mở được trình duyệt đăng bài. Đóng cửa sổ đăng nhập cũ rồi thử lại.'
+            finally:self.login,self.signing=False,''
+        threading.Thread(target=run,daemon=True).start()
+
+    def web_sign_out(self,site):
+        with self.lock:
+            if self.login or self.busy:raise ValueError('Hãy đợi tác vụ hiện tại hoàn tất.')
+            for j in self.data['jobs']:
+                if j['platform']=='web' and j['account']==site and j['state']=='Chờ':j['state']='Đã hủy'
+            self.data['accounts']['web']=[a for a in self.data['accounts'].get('web',[]) if a['id']!=site]
+            self.save()
+            self.login=True
+            self.note='Đang xóa phiên đăng nhập trên máy…'
+        def run():
+            try:
+                self.web.sign_out(site)
+                self.note='Đã xóa phiên đăng nhập trên máy và hủy lịch chờ tương ứng.'
+            except Exception:self.note='Chưa xóa được phiên đăng nhập. Đăng nhập lại rồi bấm Đăng xuất lần nữa.'
+            finally:self.login=False
+        threading.Thread(target=run,daemon=True).start()
+
+    def web_auto(self,on):
+        with self.lock:
+            self.data['webauto']=bool(on)
+            self.save()
 
     def unlink(self,p):
         with self.lock:
@@ -189,7 +240,7 @@ class Channels:
                         raise ValueError('Kênh đã có lịch lúc này.')
                     pending.append(dict(uid=secrets.token_hex(8),platform=p,account=ident,path=str(path),
                         size=path.stat().st_size,modified=path.stat().st_mtime_ns,at=when,state='Chờ',
-                        dest=('YouTube' if p=='yt' else 'Reels')+' · '+a['name'],
+                        dest={'yt':'YouTube','fb':'Reels'}.get(p,'Trình duyệt')+' · '+a['name'],
                         title=data['title'][:80]+(f' · Phần {i+1}' if len(paths)>1 else ''),desc=data['desc'][:2000],
                         privacy=data['privacy'],kids=bool(data['kids']),synthetic=bool(data['synthetic'])))
             self.data['jobs'].extend(pending)
@@ -219,11 +270,16 @@ class Channels:
             self.save()
             self.busy=True
         def send():
-            try:result=publish(j,a,self.data['config'][j['platform']])
+            try:
+                if j['platform']=='web':
+                    unchanged(j)
+                    result=self.web.publish(j,lambda text:self.hints.update({j['uid']:text}),bool(self.data.get('webauto')))
+                else:result=publish(j,a,self.data['config'][j['platform']])
             except Exception as exc:
                 result='Lỗi • '+(str(exc) if type(exc) is ValueError else 'Kiểm tra tệp, mạng và trạng thái trên kênh.')
             with self.lock:
                 j['state']=result
+                self.hints.pop(j['uid'],None)
                 self.busy=False
                 self.save()
         threading.Thread(target=send,daemon=True).start()

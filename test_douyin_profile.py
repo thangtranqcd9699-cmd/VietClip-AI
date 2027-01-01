@@ -17,7 +17,15 @@ with tempfile.TemporaryDirectory() as tmp:
     response=MagicMock()
     response.__enter__.return_value.iter_content.side_effect=[[b'bad'],[raw.getvalue()]]
     with patch('requests.get',return_value=response):dp.originals(d,d,print)
-    assert (d/'Thumbnail goc.webp').read_bytes()==raw.getvalue()
+    # Posting sites refuse WebP, so the cover is kept as JPG
+    with Image.open(d/'Thumbnail goc.jpg') as im:assert im.format=='JPEG' and im.size==(30,50)
+    # A cover saved with the download is used even after its link has expired
+    response.__enter__.return_value.iter_content.side_effect=[[b'bad'],[raw.getvalue()]]
+    with patch('requests.get',return_value=response):dp.keep_cover(d)
+    (d/'Thumbnail goc.jpg').unlink()
+    with patch('requests.get',side_effect=AssertionError('network')):dp.originals(d,d,print)
+    assert (d/'Thumbnail goc.jpg').read_bytes()==dp.kept_cover(d).read_bytes()
+    dp.kept_cover(d).unlink()
     assert (d/'Ten goc.txt').read_text(encoding='utf8')=='第一次见面 #青春'
     dp.metadata(d,'T',[])
     dp.originals(d,d,print)

@@ -402,13 +402,17 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
             if item['state']=='Chờ':item.setdefault('config',snapshot())
         persist()
         advance()
-    def import_profile(links,immediate):
+    def studio_config():
+        """What was last chosen in Studio, or None when it was never used."""
+        ui=getattr(r,'ui',None)
+        return ui.saved() if ui else None
+    def import_profile(links,immediate,studio_first=False):
         nonlocal batch
         if running:
             return messagebox.showinfo('VietClip','Hãy đợi lượt xuất hiện tại kết thúc rồi quét lại.',parent=r)
         known={studio.identity(j['src']) for j in jobs.values() if j['state'] not in ('Lỗi','Đã hủy')}
         added=[]
-        config=snapshot() if immediate else None
+        config=(studio_config() if studio_first else None) or (snapshot() if immediate else None)
         for src in links:
             uid=studio.identity(src)
             if uid in known:continue
@@ -524,14 +528,21 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
         if action=='profile':
             url=douyin_profile.profile(args.get('url',''))
             if not url:raise ValueError('Cần link trang cá nhân đầy đủ.')
-            douyin_profile.dialog(r,url,import_profile)
+            douyin_profile.dialog(r,url,lambda links,now:import_profile(links,now,True))
             return dict(message='Đã mở cửa sổ. Người dùng bấm Quét toàn trang trong VietClip.')
         if action=='add':
             normalized=check_add(args)
             urls,voice,title=args['urls'],args.get('voice'),args.get('title')
-            (default_voice,gain),options=snapshot()
-            if title is not None:options=(*options[:-1],title.strip())
-            if args.get('notes'):options=(*options,dict(notes=args['notes'].strip()))
+            (default_voice,gain),options=studio_config() or snapshot()
+            extra=dict(options[8]) if len(options)>8 else {}
+            options=list(options[:8])
+            if title is not None:options[7]=title.strip()
+            if args.get('notes'):extra['notes']=args['notes'].strip()
+            # Asking for a voice means the video should be translated.
+            if voice and extra.get('raw'):
+                extra.update(raw=False,subs=True)
+                options[1]=True
+            if extra:options.append(extra)
             config=((voice or default_voice,gain),options)
             known={studio.identity(x['src']) for x in jobs.values() if x['state'] not in ('Lỗi','Đã hủy')}
             ids=[]
@@ -566,7 +577,9 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
         if action=='state':
             return dict(folder=str(dest),running=running,progress=pct if running else 0,
                 message=status.cget('text'),jobs=[dict(uid=j['uid'],name=j['name'],state=j['state'],
-                error=j.get('error','') if j['state']=='Lỗi' else '',ready=bool(j.get('path')))
+                error=j.get('error','') if j['state']=='Lỗi' else '',ready=bool(j.get('path')),
+                folder=str(j['path'].parent) if j.get('path') else '',
+                spare=bool(j.get('path')) and (j['path'].parent/'Cau doi giong.txt').is_file())
                 for j in reversed(list(jobs.values()))])
         if action=='files':
             j=next((j for j in jobs.values() if j['uid']==data),None)
@@ -578,6 +591,9 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
             r.deiconify();r.lift();return
         if action=='profile':return dispatch('profile',dict(url=data))
         if action=='show':reveal(editor('files',data)[0]);return
+        if action=='openfolder':
+            dest.mkdir(parents=True,exist_ok=True)
+            os.startfile(dest);return
         if action=='open':os.startfile(editor('files',data)[0]);return
         if action in ('rename','remove'):
             j=next((j for j in jobs.values() if j['uid']==data['uid']),None)
@@ -594,7 +610,7 @@ def attach(r,entry,val,button,label,default,snapshot,process,begin,finish,previe
             if not selected:raise ValueError('Không có video chờ')
             for j in selected:
                 j['state']='Chờ'
-                j.setdefault('config',snapshot())
+                if not j.get('config'):j['config']=studio_config() or snapshot()
             batch={j['id'] for j in selected}
             persist()
             advance()

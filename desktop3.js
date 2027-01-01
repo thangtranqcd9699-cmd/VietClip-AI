@@ -4,7 +4,7 @@ const token=location.hash.slice(1)||sessionStorage.vc
 sessionStorage.vc=token
 history.replaceState(null,'','/')
 const player=el('player'),music=el('audio'),movie=el('movie'),root=document.getElementById('vcstudio')
-let state,source,song,cues=[],quality=1080,parts=1,tab='edit',idx=-1,busy=false,timer,outputNames=[],platformKey='',jobsKey='',accountsKey='',scheduleKey='',historyKey='',clientKey='',voiceNames=[]
+let state,source,song,cues=[],quality=1080,parts=1,tab='edit',idx=-1,busy=false,timer,outputNames=[],platformKey='',jobsKey='',accountsKey='',scheduleKey='',historyKey='',clientKey='',voiceNames=[],orient='doc',prefs=null,prefsKey='',prefsTimer
 const pad=n=>String(n).padStart(2,'0')
 function clock(x){x=Math.floor(x||0);return (x>=3600?pad(Math.floor(x/3600))+':':'')+pad(Math.floor(x/60)%60)+':'+pad(x%60)}
 function node(parent,tag,text,cls=''){const n=document.createElement(tag);n.className=cls;n.textContent=text;parent.append(n);return n}
@@ -88,7 +88,7 @@ all('[data-go],[data-open]').forEach(x=>x.onclick=()=>go(x.dataset.go||x.dataset
 all('[data-nav]').forEach(x=>x.onclick=()=>go(last[x.dataset.nav]||x.dataset.nav))
 el('nextstep').onclick=()=>go(nextStep[tab][0])
 root.classList.toggle('light',localStorage.vietclipTheme==='light')
-el('theme').onclick=()=>{root.classList.toggle('light');localStorage.vietclipTheme=root.classList.contains('light')?'light':'dark'}
+el('theme').onclick=()=>{root.classList.toggle('light');localStorage.vietclipTheme=root.classList.contains('light')?'light':'dark';keep()}
 function sourceChange(a){
  source=a;cues=[];idx=-1
  el('notes').value='';el('analyze').textContent='Tạo lời thoại Việt'
@@ -101,10 +101,10 @@ function sourceChange(a){
  el('syn').value=el('posttitle').value=a.name.replace(/\.[^.]{2,4}$/,'').slice(0,80)
  el('prompt').value=el('desc').value=el('postdesc').value=''
  el('framehint').textContent=a.width+' × '+a.height+' · '+clock(a.seconds)
- el('clean').checked=false
- el('mode').value=a.remote?'translate':'raw'
- el('subs').checked=!!a.remote
- if(!a.remote)el('voice').value='Giữ tiếng nhân vật'
+ // A new video keeps the chosen settings. Only lines that belonged to the last one are gone.
+ if(el('mode').value==='srt'){el('mode').value=choice.mode;el('subs').checked=choice.subs}
+ for(const id of ['orig','coverrow'])el(id).hidden=!a.cover
+ for(const id of ['origimg','coverimg'])if(a.cover)el(id).src='/asset/'+a.cover
  el('moment').max=el('seek').max=Math.max(0,a.seconds-.05)
  el('moment').value=el('seek').value=0
  el('moment').disabled=el('snap').disabled=movie.hidden=false
@@ -113,6 +113,45 @@ function sourceChange(a){
  clear('wave')
  update();frame()
 }
+// Choices other than the lines themselves are saved in VietClip, so they survive a restart.
+let choice={mode:'translate',subs:true}
+const kept={checks:['show','clean','hide','deep','strip','loop'],numbers:['size','pos','volume','gain','dub']}
+function keep(){
+ if(!prefs)return
+ const mode=el('mode').value
+ if(mode!=='srt')choice={mode,subs:el('subs').checked}
+ else if(choice.mode!=='raw')choice.subs=el('subs').checked
+ const now={...choice,voice:el('voice').value,quality,parts,orient,music:song?.id||'',songname:song?.name||'',theme:root.classList.contains('light')?'light':'dark'}
+ for(const id of kept.checks)now[id]=el(id).checked
+ for(const id of kept.numbers)now[id]=+el(id).value
+ const key=JSON.stringify(now)
+ if(key===prefsKey)return
+ const first=!prefsKey
+ prefsKey=key
+ if(first)return
+ clearTimeout(prefsTimer)
+ prefsTimer=setTimeout(()=>{prefsTimer=0;call('prefs',now)},400)
+}
+function flushPrefs(){
+ if(!prefsTimer)return
+ clearTimeout(prefsTimer);prefsTimer=0
+ return fetch('/prefs',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-VietClip':token},body:prefsKey}).catch(()=>{})
+}
+window.addEventListener('pagehide',flushPrefs)
+function restore(p,music){
+ if(p.mode){el('mode').value=p.mode;choice={mode:p.mode,subs:p.subs!==false};el('subs').checked=choice.subs}
+ if(voiceNames.includes(p.voice))el('voice').value=p.voice
+ if([720,1080,2160].includes(p.quality))quality=p.quality
+ if([1,2,3].includes(p.parts))parts=p.parts
+ if(['doc','ngang','goc'].includes(p.orient))orient=p.orient
+ for(const id of kept.checks)if(typeof p[id]==='boolean')el(id).checked=p[id]
+ for(const id of kept.numbers)if(typeof p[id]==='number')el(id).value=p[id]
+ if(p.theme)root.classList.toggle('light',p.theme==='light')
+ if(music)useSong(music)
+ prefs=p
+}
+async function saveCover(){const dest=await call('savecover',{cover:source.cover});if(dest)say('Đã lưu '+dest)}
+el('savecover').onclick=el('savecover2').onclick=saveCover
 el('source').onclick=el('pick').onclick=el('empty').onclick=async()=>{const a=await call('pick',{kind:'video'});if(a)sourceChange(a)}
 el('load').onclick=async()=>{await call('load',{url:el('link').value});say('Đang tải video gốc…')}
 el('profile').onclick=()=>call('profile',{url:el('link').value})
@@ -229,13 +268,15 @@ for(let step of [-1,1])el(step===1?'next':'prev').onclick=()=>{
  if(source)player.currentTime=Math.max(0,line?line[0]:t+step*5)
 }
 function settings(){
- return {generated,notes:el('notes').value,source:source?.id,name:source?.name,quality,parts,mode:el('mode').value,cues:el('mode').value==='srt'?cues:[],music:song?.id,
+ return {generated,notes:el('notes').value,source:source?.id,name:source?.name,quality,parts,orient,mode:el('mode').value,cues:el('mode').value==='srt'?cues:[],music:song?.id,
  voice:el('voice').value,title:el('text').value,show:el('show').checked,subs:el('subs').checked,
  clean:el('clean').checked,hide:el('hide').checked,deep:el('deep').checked,strip:el('strip').checked,loop:el('loop').checked,
  ...Object.fromEntries(['size','pos','volume','gain','dub'].map(id=>[id,+el(id).value]))}
 }
+const isFlat=()=>orient==='ngang'||(orient==='goc'&&!!source&&source.width>source.height)
 function update(){
- const o=settings(),duration=source?.seconds||0
+ const o=settings(),duration=source?.seconds||0,flat=isFlat(),shape=flat?'16:9':'9:16'
+ player.parentElement.classList.toggle('flat',flat)
  // One highlighted button at a time: choose a video first, then move on.
  el('pick').className=source?'soft':'primary'
  el('nextstep').className='push '+(source?'primary':'soft')
@@ -252,8 +293,10 @@ function update(){
  el('sub').style.bottom=o.pos+'%';scaleSub()
  for(let id of ['size','pos','volume','gain','dub'])el(id+'val').textContent=o[id]+(id==='size'?' px':'%')
  player.volume=o.gain/100;music.volume=o.volume/100;music.loop=o.loop
- el('previewres').textContent='9:16 · '+quality+'p'
- el('res').textContent=quality+' × '+quality*16/9+' px · 9:16 · MP4'
+ el('previewres').textContent=shape+' · '+quality+'p'
+ el('res').textContent=(flat?quality*16/9+' × '+quality:quality+' × '+quality*16/9)+' px · '+shape+' · MP4'+(flat?' · Facebook Reels cần video dọc':'')
+ el('orienthint').textContent=source?'Video này: '+(source.width>source.height?'ngang':'dọc'):'Tự chọn từng video'
+ all('[data-o]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.o===orient))
  el('summary').textContent=clock(duration)+' · '+quality+'p · '+(song?'Có nhạc':'Không nhạc')
  el('length').textContent=clock(duration)
  all('[data-q]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.q===quality))
@@ -281,11 +324,12 @@ function update(){
  }
  demoLabels()
  frame()
+ keep()
 }
-for(const k of ['text','show','subs','size','pos','volume','gain','dub','hide','deep','mode','loop','voice'])el(k).oninput=update
+for(const k of ['text','show','subs','size','pos','volume','gain','dub','hide','deep','mode','loop','voice','clean','strip'])el(k).oninput=update
 function scaleSub(){
  const h=player.parentElement.clientHeight
- el('sub').style.fontSize=Math.round(+el('size').value*.77)*h/288*.88+'px'
+ el('sub').style.fontSize=Math.round(+el('size').value*.77)*(isFlat()?1.45:1)*h/288*.88+'px'
 }
 new ResizeObserver(scaleSub).observe(player.parentElement)
 el('mode').oninput=()=>{
@@ -308,6 +352,7 @@ el('voice').oninput=()=>{
  update()
 }
 all('[data-q]').forEach(b=>b.onclick=()=>{quality=+b.dataset.q;update()})
+all('[data-o]').forEach(b=>b.onclick=()=>{orient=b.dataset.o;update()})
 all('[data-p]').forEach(b=>b.onclick=()=>{parts=+b.dataset.p;update()})
 el('music').onclick=()=>el('musicfile').click()
 el('musicfile').onchange=async e=>{
@@ -335,8 +380,10 @@ el('start').onclick=async()=>{
 }
 el('add').onclick=async()=>{
  let data=settings()
- if(data.mode==='srt')throw Error('Chuyển chế độ trước khi thêm nhiều link để tránh dùng chung phụ đề.')
- await call('create',{...data,url:el('url').value,source:null,notes:'',now:false})
+ // Lines and title belong to the open video. Everything else applies to the new links.
+ if(data.mode==='srt')Object.assign(data,choice)
+ if(source)data.title=''
+ await call('create',{...data,cues:[],generated:false,url:el('url').value,source:null,notes:'',now:false})
  el('url').value='';poll()
 }
 el('all').onclick=()=>call('start',{value:state.jobs.filter(j=>j.state==='Chờ').map(j=>j.uid)})
@@ -355,7 +402,33 @@ el('generate').onclick=()=>{
 el('desc').oninput=()=>el('postdesc').value=el('desc').value
 el('postdesc').oninput=()=>el('desc').value=el('postdesc').value
 all('[data-copy]').forEach(b=>b.onclick=async()=>{await navigator.clipboard.writeText(el(b.dataset.copy).value);el('copied').textContent='Đã sao chép.'})
+// Tell the person how an export ended, on whatever page they are.
+const seen=new Map()
+let ended=null
+function drawEnd(){
+ for(const j of state.jobs){
+  if(['Đang xuất','Tạm dừng'].includes(seen.get(j.uid))&&['Đã xuất','Lỗi'].includes(j.state))ended=j.uid
+  seen.set(j.uid,j.state)
+ }
+ const j=state.jobs.find(x=>x.uid===ended&&['Đã xuất','Lỗi'].includes(x.state))
+ el('finished').hidden=!j
+ if(!j)return
+ const bad=j.state==='Lỗi'
+ el('finished').classList.toggle('bad',bad)
+ el('finishedtitle').textContent=(bad?'Chưa xuất được: ':'Đã xuất xong: ')+j.name
+ el('finishedtext').textContent=bad?j.error:'Lưu tại '+j.folder+(j.spare?' · Dịch vụ giọng đọc chập chờn nên một số câu dùng giọng có sẵn trên máy, xem Cau doi giong.txt':'')
+ el('openvideo').hidden=el('openplace').hidden=bad
+ el('tryagain').hidden=!bad||state.running
+}
+el('openvideo').onclick=()=>call('open',{value:ended})
+el('openplace').onclick=()=>call('show',{value:ended})
+el('tryagain').onclick=async()=>{await call('start',{value:[ended]});poll()}
+el('dismiss').onclick=()=>{ended=null;el('finished').hidden=true}
+el('openfolder').onclick=()=>call('openfolder')
 function drawQueue(){
+ drawEnd()
+ el('runbar').hidden=!state.running
+ el('runbar').value=state.progress
  let key=JSON.stringify(state.jobs)
  el('msg').textContent=(state.running?state.progress+'% · ':'')+state.message
  el('all').disabled=state.running||!state.jobs.some(j=>j.state==='Chờ')
@@ -369,9 +442,9 @@ function drawQueue(){
  for(let job of state.jobs){
   let row=node(list,'div','','item'),d=node(row,'div','','colfill')
   node(d,'b',job.name)
-  node(d,'div',job.state+(job.error?' · '+job.error:''),'muted')
+  node(d,'div',job.state+(job.error?' · '+job.error:job.folder?' · '+job.folder:''),job.error?'failed':'muted')
   const locked=['Đang xuất','Tạm dừng'].includes(job.state)
-  if(job.ready)act(row,'Xem',()=>call('open',{value:job.uid}))
+  if(job.ready)act(row,'▶ Mở video',()=>call('open',{value:job.uid}))
   if(!locked){
    act(row,'Đổi tên',async()=>{const name=prompt('Tên video',job.name);if(name?.trim()){await call('rename',{uid:job.uid,name});poll()}})
    act(row,'Bỏ khỏi danh sách',async()=>{if(confirm('Bỏ “'+job.name+'” khỏi danh sách? File đã xuất vẫn giữ trên máy.')){await call('remove',{uid:job.uid});poll()}})
@@ -380,7 +453,7 @@ function drawQueue(){
    choice.add(new Option(job.name,job.uid))
    act(row,'Mở thư mục',()=>call('show',{value:job.uid}))
    act(row,'Hẹn giờ',()=>{choice.value=job.uid;el('posttitle').value=job.name.replace(/ - 01$/,'').slice(0,80);go('schedule');loadOutputs()})
-  }else if(!state.running&&['Chờ','Lỗi','Đã hủy'].includes(job.state))act(row,'Xuất',()=>call('start',{value:[job.uid]}))
+  }else if(!state.running&&['Chờ','Lỗi','Đã hủy'].includes(job.state))act(row,job.state==='Chờ'?'Xuất':'Xuất lại',()=>call('start',{value:[job.uid]}),'soft')
  }
  choice.value=prev
 }
@@ -422,14 +495,43 @@ function drawAI(){
 }
 el('auto').onchange=async()=>{await call('autoai',{on:el('auto').checked});poll()}
 el('api').onchange=async()=>{await call('ai',{on:el('api').checked});poll()}
+const sites={yt:'▶',tt:'♪',fb:'f'}
+function drawWeb(ch){
+ const list=clear('web')
+ for(const w of ch.web){
+  const row=node(list,'div','','item')
+  node(row,'span',sites[w.id],'brand '+w.id)
+  const d=node(row,'div','','colfill')
+  node(d,'b',w.name);node(d,'div',ch.signing===w.id?'Đang chờ bạn đăng nhập':w.linked?'Đã đăng nhập':'Chưa đăng nhập','muted')
+  if(ch.signing===w.id)act(row,'Tôi đã đăng nhập xong',()=>call('webdone'),'primary')
+  else{
+   act(row,w.linked?'Đăng nhập lại':'Đăng nhập',async()=>{await call('weblogin',{site:w.id});poll()},w.linked?'mini':'soft').disabled=ch.login
+   if(w.linked)act(row,'Đăng xuất',async()=>{if(confirm('Xóa phiên '+w.name+' trên máy và hủy lịch chờ của kênh này?')){await call('weblogout',{site:w.id});poll()}}).disabled=ch.login
+  }
+ }
+}
+el('webauto').onchange=async()=>{
+ const on=el('webauto').checked
+ if(on&&!confirm('VietClip sẽ tự bấm Đăng khi đến giờ, không dừng lại cho bạn xem. Bật?')){el('webauto').checked=false;return}
+ await call('webauto',{on});poll()
+}
 const labels={yt:'YouTube',fb:'Facebook Reels'}
 function drawAccounts(){
  const ch=state.channels
- el('note').textContent=ch.note||'Bạn cần cấu hình ứng dụng của nền tảng trước lần đăng nhập đầu tiên.'
- let key=JSON.stringify([ch.accounts,ch.configured,ch.login])
+ el('note').textContent=ch.note;el('note').hidden=!ch.note
+ el('webauto').checked=ch.webauto
+ let key=JSON.stringify([ch.accounts,ch.configured,ch.login,ch.signing,ch.web])
  if(key!==accountsKey){
   accountsKey=key
+  const picked=new Set(all('#vplatforms input:checked').map(c=>c.value))
   let list=clear('connections'),platforms=clear('platforms')
+  const offer=(value,text)=>{
+   const label=node(platforms,'label','','item')
+   node(label,'span',text,'colfill')
+   const c=node(label,'input','');c.type='checkbox';c.value=value;c.checked=picked.has(value);c.onchange=plan
+  }
+  drawWeb(ch)
+  for(const w of ch.web)if(w.linked)offer('web:'+w.id,w.name+' · Trình duyệt')
   for(const [p,name] of Object.entries(labels)){
    let matches=ch.accounts.filter(a=>a.platform===p)
    let row=node(list,'div','','item')
@@ -442,13 +544,9 @@ function drawAccounts(){
     act(row,'Chọn JSON',()=>call('setup',{platform:p})).disabled=ch.login
     act(row,'Đăng nhập '+(p==='yt'?'Google':'Facebook'),()=>call('link',{platform:p}),'primary').disabled=!ok||ch.login
    }else act(row,'Ngắt liên kết',async()=>{if(confirm('Xóa liên kết trên máy và hủy lịch chờ của '+name+'?'))await call('unlink',{platform:p})})
-   for(let a of matches){
-    let label=node(platforms,'label','','item')
-    node(label,'span',name+' · '+a.name,'colfill')
-    let c=node(label,'input','');c.type='checkbox';c.value=p+':'+a.id;c.onchange=plan
-   }
+   for(const a of matches)offer(p+':'+a.id,name+' · '+a.name)
   }
-  if(!ch.accounts.length)act(platforms,'Liên kết tài khoản',()=>go('accounts'))
+  if(!ch.accounts.length)act(platforms,'Đăng nhập tài khoản',()=>go('accounts'))
   plan()
  }
  let schedule=JSON.stringify(ch.schedule)
@@ -457,7 +555,7 @@ function drawAccounts(){
   const list=clear('booked')
   for(const j of ch.schedule){
    const r=node(list,'div','','item'),d=node(r,'div','','colfill')
-   node(d,'b',j.title);node(d,'div',j.dest+' · '+vnTime(j.at)+' · '+j.state,'muted')
+   node(d,'b',j.title);node(d,'div',j.dest+' · '+vnTime(j.at)+' · '+(j.hint||j.state),'muted')
    if(j.state==='Chờ')act(r,'Hủy lịch',async()=>{if(confirm('Hủy lịch đăng bài này?'))await call('unschedule',{uid:j.uid})})
   }
  }
@@ -468,9 +566,10 @@ function booking(){
  at:Date.parse(el('date').value+'+07:00')/1000,title:el('posttitle').value.trim(),desc:el('postdesc').value,
  privacy:el('privacy').value,kids:el('kids').checked,synthetic:el('synthetic').checked}
 }
+const isYoutube=x=>x.startsWith('yt:')||x==='web:yt'
 function plan(){
  let b=booking(),list=clear('plan')
- const youtube=b.targets.some(x=>x.startsWith('yt:'))
+ const youtube=b.targets.some(isYoutube)
  for(const id of ['privacy','kids','synthetic'])el(id).disabled=!youtube
  el('ythint').hidden=youtube
  el('gap').disabled=outputNames.length<=1
@@ -478,9 +577,11 @@ function plan(){
   let row=node(list,'div','','item'),d=node(row,'div','','colfill')
   node(d,'b',vnTime(b.at+i*b.gap*60));node(d,'div',outputNames[i],'muted')
  }
- const invalid=!b.uid||!outputNames.length?'Chọn một lượt đã xuất.':!b.targets.length?'Chọn kênh trước khi đặt lịch.':!b.title?'Cần nhập tiêu đề.':!(b.at>Date.now()/1000+10)?'Chọn giờ trong tương lai.':''
+ const late='Chọn giờ trong tương lai để đặt lịch, hoặc bấm Đăng ngay.'
+ const invalid=!b.uid||!outputNames.length?'Chọn một lượt đã xuất.':!b.targets.length?'Chọn kênh trước khi đặt lịch.':!b.title?'Cần nhập tiêu đề.':!(b.at>Date.now()/1000+10)?late:''
  el('result').textContent=invalid
  el('book').disabled=!!invalid
+ el('postnow').disabled=!!invalid&&invalid!==late
 }
 async function loadOutputs(){
  let uid=el('publishfile').value
@@ -493,15 +594,16 @@ async function loadOutputs(){
 el('date').value=new Date(Date.now()+8*3600000).toISOString().slice(0,16)
 el('publishfile').onchange=loadOutputs
 for(let id of ['date','gap','posttitle'])el(id).oninput=plan
-el('book').onclick=async()=>{
- const b=booking()
- const names=all('#vplatforms input:checked').map(c=>c.parentNode.textContent+(c.value.startsWith('fb:')?' (công khai)':' ('+el('privacy').selectedOptions[0].text+')'))
- if(!confirm('Đặt lịch tự động tải '+outputNames.length+' video lên '+names.join(', ')+'?\n'+b.title+'\n'+outputNames.map((n,i)=>n+' · '+vnTime(b.at+b.gap*60*i)).join('\n')))return
- el('book').disabled=true
- try{say('Đã lưu '+await call('schedule',b)+' lịch trên máy.');poll()}finally{plan()}
+el('book').onclick=()=>book(booking())
+el('postnow').onclick=()=>book({...booking(),at:Math.ceil(Date.now()/1000)+20},true)
+async function book(b,now){
+ const names=all('#vplatforms input:checked').map(c=>c.parentNode.textContent+(!isYoutube(c.value)?' (công khai)':' ('+el('privacy').selectedOptions[0].text+')'))
+ if(!confirm((now?'Đăng ngay ':'Đặt lịch tự động tải ')+outputNames.length+' video lên '+names.join(', ')+'?\n'+b.title+'\n'+outputNames.map((n,i)=>n+' · '+vnTime(b.at+b.gap*60*i)).join('\n')))return
+ el('book').disabled=el('postnow').disabled=true
+ try{const n=await call('schedule',b);say(now?'Bắt đầu đăng trong khoảng nửa phút. Theo dõi ở cuối trang này.':'Đã lưu '+n+' lịch trên máy.');poll()}finally{plan()}
 }
 el('exit').onclick=async()=>{
- if(confirm('Thoát cả dịch vụ VietClip? Lịch đăng sẽ không chạy khi ứng dụng tắt.')){await call('exit');window.close()}
+ if(confirm('Thoát cả dịch vụ VietClip? Lịch đăng sẽ không chạy khi ứng dụng tắt.')){await flushPrefs();await call('exit');window.close()}
 }
 async function poll(){
  if(busy)return
@@ -512,6 +614,7 @@ async function poll(){
    voiceNames=state.voices
    let v=clear('voice');for(let name of voiceNames)v.add(new Option(name,name))
    v.value='Giữ tiếng nhân vật'
+   restore(state.prefs||{},state.song)
    update()
   }
   const perf=state.performance
@@ -525,7 +628,10 @@ async function poll(){
   el('load').disabled=!!state.download?.busy
   el('load').textContent=state.download?.busy?'Đang tải…':'Tải video'
   if(state.download&&!state.download.busy){
-    if(state.download.asset)sourceChange({...state.download.asset,remote:true})
+    if(state.download.asset){
+     sourceChange({...state.download.asset,remote:true})
+     say(source.cover?'Đã tải video và ảnh bìa gốc.':'Đã tải video. Nguồn này không cho lấy ảnh bìa gốc.')
+    }
     else say(state.download.error)
     await call('ack')
   }
